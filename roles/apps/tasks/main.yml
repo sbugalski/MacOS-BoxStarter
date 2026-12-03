@@ -1,0 +1,5 @@
+---
+# TODO: call role homebrew with tasks_from: packages for apps_formulae and apps_casks; consider mas for App Store apps.
+- name: Obszar apps nie jest jeszcze zaimplementowany
+  ansible.builtin.debug:
+    msg: "TODO: rola apps to szkielet; zobacz roles/apps/README.md"

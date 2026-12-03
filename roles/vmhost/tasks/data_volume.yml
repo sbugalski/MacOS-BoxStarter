@@ -1,0 +1,71 @@
+---
+# Optional encrypted APFS volume in the internal container for the administrator's data.
+# Not for VM shares: after a cold boot it stays locked until unlocked by hand.
+- name: Wymagaj hasła woluminu z Vault
+  ansible.builtin.assert:
+    that:
+      - vmhost_data_volume_passphrase | length >= 12
+      - vmhost_data_volume_name is match('^[A-Za-z0-9_-]+$')
+    fail_msg: "Ustaw vmhost_data_volume_passphrase (min. 12 znaków) w vault.yml i prostą nazwę woluminu."
+    quiet: true
+  no_log: true
+
+- name: Odczytaj listę woluminów APFS
+  ansible.builtin.command:
+    argv: [/usr/sbin/diskutil, apfs, list]
+  register: vmhost_apfs_list
+  changed_when: false
+  check_mode: false
+
+- name: Ustal kontener APFS dysku wewnętrznego
+  ansible.builtin.shell:
+    cmd: set -o pipefail; /usr/sbin/diskutil info -plist /System/Volumes/Data | /usr/bin/plutil -extract APFSContainerReference raw -o - -
+    executable: /bin/bash
+  register: vmhost_data_container
+  changed_when: false
+  check_mode: false
+
+# diskutil apfs addVolume supports -stdinpassphrase (man diskutil), so the passphrase
+# never appears in argv. Existence is matched by name in "diskutil apfs list", which also
+# lists locked volumes.
+- name: Utwórz zaszyfrowany wolumin
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/diskutil
+      - apfs
+      - addVolume
+      - "{{ vmhost_data_container.stdout | trim }}"
+      - APFS
+      - "{{ vmhost_data_volume_name }}"
+      - -stdinpassphrase
+    stdin: "{{ vmhost_data_volume_passphrase }}"
+    stdin_add_newline: false
+  changed_when: true
+  become: true
+  no_log: true
+  when: vmhost_apfs_list.stdout is not search('Name:\s+' ~ (vmhost_data_volume_name | regex_escape) ~ ' \(')
+
+- name: Sprawdź punkt montowania woluminu
+  ansible.builtin.stat:
+    path: "/Volumes/{{ vmhost_data_volume_name }}"
+  register: vmhost_data_mount
+
+- name: Ustaw właściciela i uprawnienia woluminu
+  ansible.builtin.file:
+    path: "/Volumes/{{ vmhost_data_volume_name }}"
+    state: directory
+    owner: "{{ vmhost_admin_user }}"
+    mode: "0700"
+  become: true
+  when: vmhost_data_mount.stat.exists
+
+- name: Zgłoś zablokowany wolumin
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: >-
+      Wolumin {{ vmhost_data_volume_name }} jest zablokowany: diskutil apfs unlockVolume <identyfikator
+      z diskutil apfs list> -stdinpassphrase, potem uruchom ponownie obszar vmhost.
+  when:
+    - not vmhost_data_mount.stat.exists
+    - not ansible_check_mode

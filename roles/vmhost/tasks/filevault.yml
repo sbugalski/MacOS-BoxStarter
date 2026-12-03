@@ -1,0 +1,37 @@
+---
+# Report only: enabling FileVault and storing the recovery key are manual steps.
+- name: Odczytaj stan FileVault
+  ansible.builtin.command:
+    argv: [/usr/bin/fdesetup, status]
+  register: vmhost_fv_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Odczytaj użytkowników FileVault
+  ansible.builtin.command:
+    argv: [/usr/bin/fdesetup, list]
+  register: vmhost_fv_list
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+
+- name: Ustal stan FileVault
+  ansible.builtin.set_fact:
+    vmhost_fv_on: "{{ vmhost_fv_status.stdout is search('FileVault is On') }}"
+    vmhost_fv_admin_enabled: "{{ vmhost_admin_user in (vmhost_fv_list.stdout_lines | map('split', ',') | map('first') | list) }}"
+
+- name: Zgłoś brakujące kroki FileVault
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: >-
+      {{ vmhost_manual_steps
+         + ([vmhost_step_fv_off] if not vmhost_fv_on | bool else [])
+         + ([vmhost_step_fv_admin] if vmhost_fv_on | bool and not vmhost_fv_admin_enabled | bool else []) }}
+  vars:
+    vmhost_step_fv_off: >-
+      Włącz FileVault (Ustawienia systemowe > Prywatność i ochrona > FileVault),
+      klucz odzyskiwania przechowaj poza Makiem.
+    vmhost_step_fv_admin: >-
+      Konto {{ vmhost_admin_user }} nie jest na liście fdesetup list: nie odblokuje dysku po restarcie
+      (także przez SSH). Dodaj: sudo fdesetup add -usertoadd {{ vmhost_admin_user }}

@@ -1,0 +1,38 @@
+---
+# dokploy | coolify | none. Never both: they fight over ports 80 and 443.
+paas_guest_paas: none
+
+# Downloaded installers and success markers.
+paas_guest_installer_dir: /opt/boxstarter/paas
+
+# Official installers. Neither project publishes a checksum for install.sh; set
+# "sha256:<hex>" after reviewing a downloaded copy to pin it.
+paas_guest_dokploy_installer_url: https://dokploy.com/install.sh
+paas_guest_dokploy_installer_checksum: ""
+# Empty = latest stable (DOKPLOY_VERSION of the installer).
+paas_guest_dokploy_version: ""
+# Docker Swarm "init" arguments, e.g. "--default-addr-pool 172.20.0.0/16" when the LAN uses 10.0.0.0/8.
+paas_guest_dokploy_swarm_init_args: ""
+
+paas_guest_coolify_installer_url: https://cdn.coollabs.io/coolify/install.sh
+paas_guest_coolify_installer_checksum: ""
+paas_guest_coolify_autoupdate: true
+# Optional unattended admin account (password from Ansible Vault only). Empty = registration in the browser.
+paas_guest_coolify_root_username: ""
+paas_guest_coolify_root_email: ""
+paas_guest_coolify_root_password: ""
+# Docker address pool for Coolify, e.g. "172.20.0.0/16" when the LAN uses 10.0.0.0/8.
+paas_guest_coolify_address_pool_base: ""
+
+# Address the PaaS advertises (Dokploy swarm) and the panel address shown at the end.
+# Lima guests also have a NAT interface (192.168.5.x), so the default route address is used.
+paas_guest_advertise_addr: "{{ ansible_facts['default_ipv4']['address'] | default('') }}"
+paas_guest_panel_host: "{{ paas_guest_advertise_addr }}"
+
+# Minimums from the projects' documentation (Dokploy: 2 GB RAM, 30 GB disk; Coolify: 2 cores, 2 GB RAM, 10 GB disk).
+paas_guest_requirements:
+  dokploy: { memory_mb: 1900, disk_gb: 30, cpus: 1 }
+  coolify: { memory_mb: 1900, disk_gb: 10, cpus: 2 }
+
+# How long to wait for the panel after installation.
+paas_guest_panel_timeout: 600

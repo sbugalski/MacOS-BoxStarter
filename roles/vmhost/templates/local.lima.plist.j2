@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Managed by Ansible (role vmhost). Local changes are overwritten. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ vmhost_vm_label | e }}</string>
+  <key>UserName</key>
+  <string>{{ vmhost_service_user | e }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ vmhost_wrapper_path | e }}</string>
+    <string>{{ vmhost_limactl | e }}</string>
+    <string>{{ vmhost_vm.name | e }}</string>
+    <string>{{ vmhost_mount_wait_timeout | int }}</string>
+{% for share in vmhost_vm.shares %}
+    <string>{{ share.host_path | e }}</string>
+{% endfor %}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>{{ vmhost_service_home | e }}</string>
+    <key>USER</key>
+    <string>{{ vmhost_service_user | e }}</string>
+    <key>LOGNAME</key>
+    <string>{{ vmhost_service_user | e }}</string>
+    <key>PATH</key>
+    <string>{{ vmhost_service_path | e }}</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>{{ vmhost_service_home | e }}</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart only after a failure; "limactl stop" exits 0 and stays stopped. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>{{ vmhost_launchd_throttle_interval | int }}</integer>
+  <!-- Time for the guest to shut down after SIGTERM before launchd sends SIGKILL. -->
+  <key>ExitTimeOut</key>
+  <integer>{{ vmhost_launchd_exit_timeout | int }}</integer>
+  <key>ProcessType</key>
+  <string>Standard</string>
+  <key>StandardOutPath</key>
+  <string>{{ vmhost_service_logs_dir | e }}/lima-{{ vmhost_vm.name | e }}.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{ vmhost_service_logs_dir | e }}/lima-{{ vmhost_vm.name | e }}.log</string>
+</dict>
+</plist>

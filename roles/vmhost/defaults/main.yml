@@ -1,0 +1,100 @@
+---
+# --- Accounts ---------------------------------------------------------------
+# Administrator: owns Homebrew, gets SSH access and access to VM shares. Required.
+vmhost_admin_user: ""
+# Standard, hidden account that runs Lima/QEMU. Never an admin, never on FileVault.
+vmhost_service_user: vmsvc
+vmhost_service_user_fullname: Lima VM service
+vmhost_service_user_shell: /bin/zsh
+# Group shared by admin and service user for VM shares (same GID inside the guest).
+vmhost_share_group: vmshare
+vmhost_share_group_gid: 3001
+# Group allowed to run socket_vmnet through sudo (networks.yaml "group"); only the service user.
+vmhost_network_group: limanet
+
+# --- Packages ---------------------------------------------------------------
+vmhost_homebrew_prefix: /opt/homebrew
+vmhost_homebrew_formulae:
+  - lima
+  - qemu
+
+# --- Host checks -------------------------------------------------------------
+# Below this macOS version the role warns (SSH unlock of FileVault needs macOS 26).
+vmhost_min_macos_version: "26.0"
+# Interface for bridged networking; empty = first active hardware port matching the regex.
+vmhost_bridged_interface: ""
+vmhost_ethernet_port_regex: "^Ethernet"
+
+# --- socket_vmnet (bridged network) -----------------------------------------
+# Built from source into a root-only path; Lima rejects the Homebrew build for sudoers.
+vmhost_socket_vmnet_version: v1.2.2
+vmhost_socket_vmnet_repo: https://github.com/lima-vm/socket_vmnet.git
+vmhost_socket_vmnet_prefix: /opt/socket_vmnet
+vmhost_socket_vmnet_src_dir: /private/var/tmp/socket_vmnet-src
+vmhost_lima_sudoers_path: /private/etc/sudoers.d/lima
+vmhost_lima_var_run: /private/var/run/lima
+
+# --- Instances ---------------------------------------------------------------
+# Applied to every item of vmhost_instances (item keys win).
+vmhost_instance_defaults:
+  cpus: 2
+  memory_gib: 4
+  disk_gib: 60
+  network: bridged
+  mac_address: ""
+  ssh_port: 0
+  paas: none
+  shares: []
+  # null: derived from paas (portforward only); otherwise a list of Lima portForwards
+  # entries: {guestPort: 443, hostPort: 443, proto: tcp|udp|any}
+  forward_ports: null
+  # Ubuntu LTS; Lima's template:default follows the newest (non-LTS) release.
+  template: template:ubuntu-24.04
+
+vmhost_instances: []
+
+# Public keys added to the guest user's authorized_keys at every VM boot.
+vmhost_guest_authorized_keys: []
+
+# Apply config changes (network, shares, CPU/RAM/disk) to existing VMs by stopping them.
+vmhost_allow_restart: false
+
+# Mount type for host shares with vmType qemu: 9p (virtiofs needs vmType vz).
+vmhost_mount_type: 9p
+# In bridged mode, disable Lima's automatic forwarding of guest ports to 127.0.0.1 on the Mac.
+vmhost_bridged_disable_port_forwarding: true
+
+# --- Shares ------------------------------------------------------------------
+# Create internal share directories with group, mode 2770 and inherited ACL.
+vmhost_manage_share_dirs: true
+# Run "diskutil enableOwnership" on external volumes used by shares (see README).
+vmhost_external_enable_ownership: false
+
+# --- LaunchDaemons -----------------------------------------------------------
+vmhost_launchd_label_prefix: local.lima
+vmhost_wrapper_path: /usr/local/libexec/boxstarter/lima-start
+# How long the wrapper waits for share paths (external disks) before exiting; launchd retries.
+vmhost_mount_wait_timeout: 300
+vmhost_launchd_throttle_interval: 30
+vmhost_launchd_exit_timeout: 180
+# How long to wait for each VM to reach Running.
+vmhost_start_timeout: 600
+
+# --- Login, SSH, power --------------------------------------------------------
+vmhost_disable_autologin: true
+vmhost_manage_ssh_group: true
+# Extra accounts allowed to log in over SSH besides vmhost_admin_user.
+vmhost_ssh_extra_users: []
+vmhost_power_settings:
+  autorestart: 1
+  sleep: 0
+  disksleep: 0
+  womp: 1
+  powernap: 0
+  displaysleep: 10
+
+# --- Optional encrypted APFS volume for the administrator's data -------------
+vmhost_data_volume_enabled: false
+vmhost_data_volume_name: AdminData
+# From Ansible Vault only.
+vmhost_data_volume_passphrase: ""

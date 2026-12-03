@@ -1,0 +1,18 @@
+---
+# TODO: apply global state (socketfilterfw --setglobalstate/--setstealthmode/--setblockall),
+# resolve program paths (realpath) and apply exceptions idempotently based on --listapps,
+# report and remove entries whose program no longer exists (e.g. old Cellar path after brew upgrade).
+
+# Read-only part of the contract: merge exceptions requested by all areas.
+- name: Zbierz wyjątki zapory zgłoszone przez obszary
+  ansible.builtin.set_fact:
+    firewall_requested_exceptions: >-
+      {{ (query('ansible.builtin.vars', *firewall_exception_vars) | flatten) if firewall_exception_vars | length > 0 else [] }}
+  vars:
+    firewall_exception_vars: "{{ query('ansible.builtin.varnames', '^firewall_exceptions_.+') }}"
+
+- name: Obszar firewall nie jest jeszcze zaimplementowany
+  ansible.builtin.debug:
+    msg:
+      - "TODO: rola firewall to szkielet; zobacz roles/firewall/README.md"
+      - "Zgłoszone wyjątki: {{ firewall_requested_exceptions | map(attribute='name') | list }}"

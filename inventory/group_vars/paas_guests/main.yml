@@ -1,0 +1,5 @@
+---
+# Linux guests created by vmhost. Ansible connects over SSH with the administrator's key
+# (vmhost_guest_authorized_keys). The guest user has the same name as the Mac service account.
+ansible_user: "{{ hostvars[paas_vm_host]['vmhost_service_user'] }}"
+ansible_python_interpreter: /usr/bin/python3

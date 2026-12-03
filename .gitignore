@@ -1,0 +1,16 @@
+# Ansible runtime artefacts
+*.retry
+.ansible/
+collections/
+
+# Vault password files must never be committed
+.vault_pass*
+vault-password*
+
+# Plaintext vault drafts (encrypt to vault.yml before committing)
+**/vault.yml.plain
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/

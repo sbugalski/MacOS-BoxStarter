@@ -1,0 +1,67 @@
+---
+- name: Kontrole wstępne hosta i zmiennych
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Zainstaluj lima i qemu przez rolę homebrew
+  ansible.builtin.include_role:
+    name: homebrew
+    tasks_from: packages
+  vars:
+    homebrew_prefix: "{{ vmhost_homebrew_prefix }}"
+    homebrew_packages_formulae: "{{ vmhost_homebrew_formulae }}"
+    homebrew_packages_requester: vmhost
+
+- name: Sprawdź wersję Lima
+  ansible.builtin.import_tasks: lima_version.yml
+
+- name: Konto serwisowe i grupy
+  ansible.builtin.import_tasks: service_account.yml
+
+- name: Katalogi udostępniane maszynom wirtualnym
+  ansible.builtin.include_tasks: share.yml
+  loop: "{{ vmhost_vms | map(attribute='shares') | flatten | map(attribute='host_path') | unique }}"
+  loop_control:
+    loop_var: vmhost_share_path
+
+- name: Sieć mostkowana (socket_vmnet, networks.yaml, sudoers)
+  ansible.builtin.include_tasks: network.yml
+  when: vmhost_needs_bridged
+
+- name: Wrapper startowy LaunchDaemonów
+  ansible.builtin.import_tasks: wrapper.yml
+
+- name: Instancje Lima i ich LaunchDaemony
+  ansible.builtin.include_tasks: instance.yml
+  loop: "{{ vmhost_vms }}"
+  loop_control:
+    loop_var: vmhost_vm
+    label: "{{ vmhost_vm.name }}"
+
+- name: Przeładuj zmienione LaunchDaemony przed weryfikacją
+  ansible.builtin.meta: flush_handlers
+
+- name: Weryfikacja, że maszyny wirtualne działają
+  ansible.builtin.include_tasks: verify.yml
+  loop: "{{ vmhost_vms }}"
+  loop_control:
+    loop_var: vmhost_vm
+    label: "{{ vmhost_vm.name }}"
+
+- name: Logowanie do macOS
+  ansible.builtin.import_tasks: login.yml
+
+- name: FileVault (tylko raport)
+  ansible.builtin.import_tasks: filevault.yml
+
+- name: Dostęp SSH
+  ansible.builtin.import_tasks: ssh.yml
+
+- name: Zasilanie
+  ansible.builtin.import_tasks: power.yml
+
+- name: Zaszyfrowany wolumin na dane administratora
+  ansible.builtin.include_tasks: data_volume.yml
+  when: vmhost_data_volume_enabled | bool
+
+- name: Podsumowanie
+  ansible.builtin.import_tasks: summary.yml

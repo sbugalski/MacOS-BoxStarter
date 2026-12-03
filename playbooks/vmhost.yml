@@ -1,0 +1,8 @@
+---
+- name: Host maszyn wirtualnych Lima
+  hosts: vm_hosts
+  tags: [vmhost]
+  # Tasks escalate to root individually; Homebrew must run as its owner (the admin).
+  become: false
+  roles:
+    - role: vmhost

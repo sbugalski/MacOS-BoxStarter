@@ -1,0 +1,47 @@
+---
+- name: Zainstaluj socket_vmnet
+  ansible.builtin.import_tasks: socket_vmnet.yml
+
+- name: Zapisz networks.yaml konta serwisowego
+  ansible.builtin.template:
+    src: networks.yaml.j2
+    dest: "{{ vmhost_lima_home }}/_config/networks.yaml"
+    owner: "{{ vmhost_service_user }}"
+    mode: "0644"
+  become: true
+
+- name: Sprawdź warunki generowania sudoers
+  ansible.builtin.stat:
+    path: "{{ vmhost_stat_path }}"
+  register: vmhost_sudoers_prereq
+  become: true
+  loop:
+    - "{{ vmhost_lima_home }}/_config/networks.yaml"
+    - "{{ vmhost_socket_vmnet_bin }}"
+  loop_control:
+    loop_var: vmhost_stat_path
+
+# limactl sudoers must run as the user who starts the VMs (never root): it reads that
+# user's networks.yaml and pins socket_vmnet by its sha256 digest.
+- name: Wygeneruj reguły sudoers dla socket_vmnet
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'sudoers'] }}"
+    chdir: /private/tmp
+  register: vmhost_lima_sudoers
+  changed_when: false
+  check_mode: false
+  become: true
+  when:
+    - vmhost_limactl_stat.stat.exists
+    - vmhost_sudoers_prereq.results | map(attribute='stat.exists') | min
+
+- name: Zainstaluj sudoers Lima z walidacją
+  ansible.builtin.copy:
+    content: "{{ vmhost_lima_sudoers.stdout }}\n"
+    dest: "{{ vmhost_lima_sudoers_path }}"
+    owner: root
+    group: wheel
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  become: true
+  when: vmhost_lima_sudoers.stdout is defined

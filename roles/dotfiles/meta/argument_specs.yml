@@ -1,0 +1,16 @@
+---
+argument_specs:
+  main:
+    short_description: "Szkielet: pliki konfiguracyjne użytkownika administratora."
+    options:
+      dotfiles_enabled:
+        type: bool
+        default: false
+        description: Włącza obszar (jeszcze nieużywane).
+      dotfiles_repo:
+        type: str
+        default: ""
+        description: Adres repozytorium dotfiles.
+      dotfiles_user:
+        type: str
+        description: Konto, dla którego instalowane są dotfiles.

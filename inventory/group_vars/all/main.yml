@@ -1,0 +1,4 @@
+---
+# true: run the play on the Mac itself (connection: local); false: over SSH.
+# Usually set on the command line: -e boxstarter_local=true
+boxstarter_local: false

@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: apps
+  namespace: boxstarter
+  author: boxstarter
+  description: "Szkielet: instalacja aplikacji przez Homebrew i App Store."
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: macOS
+      versions:
+        - all
+dependencies: []

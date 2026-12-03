@@ -1,0 +1,73 @@
+---
+- name: Ustal konta z dostępem SSH
+  ansible.builtin.set_fact:
+    vmhost_ssh_users: "{{ ([vmhost_admin_user] + vmhost_ssh_extra_users) | unique }}"
+    # Remote runs: the account Ansible connects with must stay in the group.
+    vmhost_connection_user: "{{ ansible_user | default(ansible_facts['user_id']) }}"
+
+- name: Sprawdź, że połączenie Ansible nie zostanie zablokowane
+  ansible.builtin.assert:
+    that:
+      - ansible_connection == 'local' or vmhost_connection_user in vmhost_ssh_users
+    fail_msg: >-
+      Ansible łączy się jako {{ vmhost_connection_user }}, a grupa com.apple.access_ssh dostałaby tylko
+      {{ vmhost_ssh_users }}. Dodaj konto do vmhost_ssh_extra_users albo łącz się jako {{ vmhost_admin_user }}.
+    quiet: true
+  when: vmhost_manage_ssh_group | bool
+
+- name: Sprawdź, czy Zdalne logowanie jest włączone
+  ansible.builtin.command:
+    argv: [/bin/launchctl, print, system/com.openssh.sshd]
+  register: vmhost_sshd
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+
+- name: Zgłoś wyłączone Zdalne logowanie
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: >-
+      Włącz Zdalne logowanie (Ustawienia systemowe > Ogólne > Udostępnianie) dla: {{ vmhost_ssh_users | join(', ') }}.
+      Bez niego nie ma zdalnego Ansible ani odblokowania FileVault przez SSH.
+  when: vmhost_sshd.rc != 0
+
+- name: Odczytaj grupę com.apple.access_ssh
+  ansible.builtin.command:
+    argv: [/usr/bin/dscl, ., -read, /Groups/com.apple.access_ssh, GroupMembership]
+  register: vmhost_ssh_group
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: vmhost_manage_ssh_group | bool
+
+# An empty com.apple.access_ssh blocks every new SSH login, including Ansible's next task,
+# so the group and its members are created in one task.
+- name: Utwórz grupę com.apple.access_ssh razem z członkami
+  ansible.builtin.shell:
+    cmd: |
+      set -e
+      /usr/sbin/dseditgroup -o create -q -r 'Remote Login' com.apple.access_ssh
+      for u in {{ vmhost_ssh_users | map('quote') | join(' ') }}; do
+        /usr/sbin/dseditgroup -o edit -a "$u" -t user com.apple.access_ssh
+      done
+    executable: /bin/bash
+  changed_when: true
+  become: true
+  when:
+    - vmhost_manage_ssh_group | bool
+    - vmhost_ssh_group.rc != 0
+
+- name: Dodaj brakujących członków com.apple.access_ssh
+  ansible.builtin.command:
+    argv: [/usr/sbin/dseditgroup, -o, edit, -a, "{{ vmhost_ssh_user }}", -t, user, com.apple.access_ssh]
+  changed_when: true
+  become: true
+  loop: "{{ vmhost_ssh_users }}"
+  loop_control:
+    loop_var: vmhost_ssh_user
+  when:
+    - vmhost_manage_ssh_group | bool
+    - vmhost_ssh_group.rc == 0
+    - vmhost_ssh_user not in (vmhost_ssh_group.stdout | regex_replace('^GroupMembership:\s*', '') | split)

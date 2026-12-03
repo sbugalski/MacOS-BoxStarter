@@ -1,0 +1,50 @@
+---
+- name: "Odczytaj lima.yaml: VM {{ vmhost_vm.name }}"
+  ansible.builtin.slurp:
+    src: "{{ vmhost_vm_dir }}/lima.yaml"
+  register: vmhost_vm_limayaml
+  become: true
+
+- name: "Wyodrębnij porównywane klucze: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_vm_current:
+      cpus: "{{ vmhost_vm_cfg.cpus | default(none) }}"
+      memory: "{{ vmhost_vm_cfg.memory | default(none) }}"
+      disk: "{{ vmhost_vm_cfg.disk | default(none) }}"
+      mountType: "{{ vmhost_vm_cfg.mountType | default(none) }}"
+      mounts: "{{ vmhost_vm_cfg.mounts | default([], true) }}"
+      networks: "{{ vmhost_vm_cfg.networks | default([], true) }}"
+      portForwards: "{{ vmhost_vm_cfg.portForwards | default([], true) }}"
+      sshLocalPort: "{{ (vmhost_vm_cfg.ssh | default({}, true)).localPort | default(0, true) }}"
+      provision: "{{ vmhost_vm_cfg.provision | default([], true) }}"
+  vars:
+    vmhost_vm_cfg: "{{ vmhost_vm_limayaml.content | b64decode | from_yaml }}"
+
+- name: "Wylicz różnice: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_vm_changed_keys: "{{ vmhost_vm_desired | dict2items | difference(vmhost_vm_current | dict2items) | map(attribute='key') | list }}"
+    vmhost_vm_current_disk_gib: "{{ (vmhost_vm_current.disk | default('0', true) | string | regex_replace('GiB$', '')) | int }}"
+
+- name: "Nie zmniejszaj dysku: VM {{ vmhost_vm.name }}"
+  ansible.builtin.assert:
+    that:
+      - vmhost_vm.disk_gib | int >= vmhost_vm_current_disk_gib | int
+    fail_msg: >-
+      disk_gib={{ vmhost_vm.disk_gib }} jest mniejsze niż obecny dysk VM ({{ vmhost_vm_current.disk }}).
+      Lima nie obsługuje zmniejszania dysku; przywróć wartość albo utwórz instancję od nowa.
+    quiet: true
+
+- name: "Zgłoś różnice bez restartu: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_pending_changes: >-
+      {{ vmhost_pending_changes + [vmhost_vm.name ~ ': ' ~ (vmhost_vm_changed_keys | join(', '))
+         ~ ' (zmiana wymaga zatrzymania VM; ustaw vmhost_allow_restart: true albo allow_restart: true w instancji)'] }}
+  when:
+    - vmhost_vm_changed_keys | length > 0
+    - not vmhost_vm_allow_restart | bool
+
+- name: "Zastosuj zmiany (zatrzymanie, limactl edit): VM {{ vmhost_vm.name }}"
+  ansible.builtin.include_tasks: reconfigure.yml
+  when:
+    - vmhost_vm_changed_keys | length > 0
+    - vmhost_vm_allow_restart | bool

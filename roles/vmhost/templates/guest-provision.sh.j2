@@ -1,0 +1,22 @@
+#!/bin/sh
+# Managed by Ansible (role vmhost). Lima runs this as root at every boot of the guest.
+set -eu
+GUEST_USER={{ vmhost_service_user | quote }}
+SHARE_GROUP={{ vmhost_share_group | quote }}
+SHARE_GID={{ vmhost_share_group_gid | int }}
+
+# Same GID as the host group, so 9p shares (2770, group {{ vmhost_share_group }}) pass the guest's permission checks.
+if ! getent group "$SHARE_GROUP" >/dev/null; then
+  groupadd --gid "$SHARE_GID" "$SHARE_GROUP"
+fi
+usermod --append --groups "$SHARE_GROUP" "$GUEST_USER"
+
+HOME_DIR="$(getent passwd "$GUEST_USER" | cut -d: -f6)"
+install -d -m 0700 -o "$GUEST_USER" -g "$(id -gn "$GUEST_USER")" "$HOME_DIR/.ssh"
+AUTH="$HOME_DIR/.ssh/authorized_keys"
+touch "$AUTH"
+chown "$GUEST_USER" "$AUTH"
+chmod 0600 "$AUTH"
+{% for key in vmhost_guest_authorized_keys %}
+grep -qxF {{ key | quote }} "$AUTH" || printf '%s\n' {{ key | quote }} >>"$AUTH"
+{% endfor %}

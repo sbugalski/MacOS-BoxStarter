@@ -1,0 +1,88 @@
+---
+# Own LaunchDaemon instead of "limactl autostart --condition=boot --user": it pins
+# UserName, HOME (= LIMA_HOME of the service user) and PATH explicitly.
+# community.general.launchd is not used: it drives the legacy "launchctl load/unload",
+# while the system domain is managed here with bootstrap/bootout/print.
+- name: "Przygotuj plik logu: VM {{ vmhost_vm.name }}"
+  ansible.builtin.file:
+    path: "{{ vmhost_service_logs_dir }}/lima-{{ vmhost_vm.name }}.log"
+    state: touch
+    owner: "{{ vmhost_service_user }}"
+    mode: "0640"
+    modification_time: preserve
+    access_time: preserve
+  become: true
+
+- name: "Zapisz LaunchDaemon: VM {{ vmhost_vm.name }}"
+  ansible.builtin.template:
+    src: local.lima.plist.j2
+    dest: "/Library/LaunchDaemons/{{ vmhost_vm_label }}.plist"
+    owner: root
+    group: wheel
+    mode: "0644"
+    validate: /usr/bin/plutil -lint %s
+  register: vmhost_vm_plist
+  notify: Przeładuj zmienione LaunchDaemony Lima
+  become: true
+
+- name: "Zapamiętaj zmieniony LaunchDaemon dla handlera: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_launchd_changed_labels: "{{ vmhost_launchd_changed_labels + ([vmhost_vm_label] if vmhost_vm_plist is changed else []) }}"
+
+- name: "Odczytaj usługi wyłączone w domenie system: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, print-disabled, system]
+  register: vmhost_launchd_disabled
+  changed_when: false
+  check_mode: false
+  become: true
+
+- name: "Włącz usługę: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, enable, "system/{{ vmhost_vm_label }}"]
+  changed_when: true
+  become: true
+  when: vmhost_launchd_disabled.stdout is search('"' ~ (vmhost_vm_label | regex_escape) ~ '" => (disabled|true)')
+
+- name: "Sprawdź, czy usługa jest załadowana: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, print, "system/{{ vmhost_vm_label }}"]
+  register: vmhost_launchd_print
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+
+# A changed plist is (re)loaded by the handler; here only an unchanged, unloaded one.
+- name: "Załaduj usługę: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, bootstrap, system, "/Library/LaunchDaemons/{{ vmhost_vm_label }}.plist"]
+  changed_when: true
+  become: true
+  when:
+    - vmhost_launchd_print.rc != 0
+    - vmhost_vm_plist is not changed
+
+- name: "Odczytaj stan VM: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'list', vmhost_limactl_status_format, vmhost_vm.name] }}"
+    chdir: /private/tmp
+  register: vmhost_vm_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+  when: vmhost_limactl_stat.stat.exists
+
+# Loaded but not running: the VM was stopped by hand ("limactl stop" exits 0, and
+# KeepAlive restarts only after a failure).
+- name: "Uruchom zatrzymaną VM (kickstart): VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, kickstart, "system/{{ vmhost_vm_label }}"]
+  changed_when: true
+  become: true
+  when:
+    - vmhost_launchd_print.rc == 0
+    - vmhost_vm_plist is not changed
+    - vmhost_launchd_print.stdout is not search('state = running')
+    - vmhost_vm_state.stdout | default('') | trim == 'Stopped'

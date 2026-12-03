@@ -1,0 +1,7 @@
+---
+- name: Aplikacje
+  hosts: macs
+  tags: [apps]
+  become: false
+  roles:
+    - role: apps

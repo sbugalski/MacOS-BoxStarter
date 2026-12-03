@@ -1,0 +1,28 @@
+---
+- name: Sprawdź obecność limactl
+  ansible.builtin.stat:
+    path: "{{ vmhost_limactl }}"
+  register: vmhost_limactl_stat
+
+- name: Odczytaj wersję Lima
+  ansible.builtin.command:
+    argv: ["{{ vmhost_limactl }}", --version]
+  register: vmhost_lima_version
+  changed_when: false
+  check_mode: false
+  when: vmhost_limactl_stat.stat.exists
+
+# Templates such as template:ubuntu-24.04 with "base" and the networks.yaml "group" default
+# used here need Lima 2.x.
+- name: Wymagaj Lima 2.x
+  ansible.builtin.assert:
+    that:
+      - vmhost_lima_version.stdout | regex_search('(\d+\.\d+\.\d+)', '\1') | first is version('2.0.0', '>=')
+    fail_msg: "Wymagana Lima >= 2.0.0, jest: {{ vmhost_lima_version.stdout }}. Uruchom brew upgrade lima."
+    quiet: true
+  when: vmhost_limactl_stat.stat.exists
+
+- name: Brak limactl w trybie sprawdzania
+  ansible.builtin.debug:
+    msg: "limactl jeszcze nie jest zainstalowany (tryb --check?); zadania zależne od Lima zostaną pominięte."
+  when: not vmhost_limactl_stat.stat.exists

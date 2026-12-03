@@ -1,0 +1,8 @@
+---
+profile: production
+exclude_paths:
+  - .git/
+  - .github/
+  - collections/
+# Vault files are encrypted in real deployments; the examples are not YAML playbooks.
+  - "**/vault.yml.example"

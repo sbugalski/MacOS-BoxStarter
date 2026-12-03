@@ -1,0 +1,10 @@
+---
+- name: Podstawa Maca (Homebrew, ustawienia macOS)
+  hosts: macs
+  tags: [base]
+  become: false
+  roles:
+    - role: homebrew
+      tags: [homebrew]
+    - role: macos_defaults
+      tags: [macos_defaults]

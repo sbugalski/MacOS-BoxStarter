@@ -1,0 +1,23 @@
+---
+- name: Odczytaj stan zapory aplikacji (zarządza nią rola firewall)
+  ansible.builtin.command:
+    argv: [/usr/libexec/ApplicationFirewall/socketfilterfw, --getglobalstate]
+  register: vmhost_fw_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Podsumowanie hosta maszyn wirtualnych
+  ansible.builtin.debug:
+    msg:
+      maszyny_wirtualne: "{{ vmhost_summary_vms }}"
+      zmiany_oczekujace_na_restart: "{{ vmhost_pending_changes }}"
+      kroki_reczne: "{{ vmhost_manual_steps }}"
+      zapora: "{{ vmhost_fw_state.stdout | default('?') | trim }}"
+      przydatne_polecenia:
+        - "Stan VM: sudo -u {{ vmhost_service_user }} -H {{ vmhost_limactl }} list"
+        - "Powłoka w VM: sudo -u {{ vmhost_service_user }} -H {{ vmhost_limactl }} shell --workdir=/ <nazwa>"
+        - "Usługa: sudo launchctl print system/{{ vmhost_launchd_label_prefix }}.<nazwa>"
+        - "Restart VM: sudo launchctl kickstart -k system/{{ vmhost_launchd_label_prefix }}.<nazwa>"
+        - "Logi: sudo tail -f {{ vmhost_service_logs_dir }}/lima-<nazwa>.log {{ vmhost_lima_home }}/<nazwa>/ha.stderr.log"
+        - "FileVault po restarcie: ssh {{ vmhost_admin_user }}@<mac> (odblokowuje dysk), potem połącz się ponownie"

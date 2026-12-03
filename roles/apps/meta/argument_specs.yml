@@ -1,0 +1,15 @@
+---
+argument_specs:
+  main:
+    short_description: "Szkielet: instalacja aplikacji przez Homebrew i App Store."
+    options:
+      apps_formulae:
+        type: list
+        elements: str
+        default: []
+        description: Formuły Homebrew.
+      apps_casks:
+        type: list
+        elements: str
+        default: []
+        description: Caski Homebrew.

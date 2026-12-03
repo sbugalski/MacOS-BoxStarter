@@ -1,0 +1,4 @@
+---
+# TODO: application lists; installed through role homebrew (tasks_from: packages).
+apps_formulae: []
+apps_casks: []

@@ -1,0 +1,223 @@
+---
+argument_specs:
+  main:
+    short_description: Host maszyn wirtualnych Lima na Macu bez monitora.
+    description:
+      - Instaluje lima i qemu, tworzy konto serwisowe, instancje Lima (vmType qemu) i LaunchDaemony startujące je bez logowania.
+      - Konfiguruje sieć bridged (socket_vmnet) albo przekierowanie portów, udziały 9p, SSH, zasilanie, raportuje FileVault.
+    options:
+      vmhost_admin_user:
+        type: str
+        required: true
+        description: Konto administratora (właściciel Homebrew, dostęp SSH i do udziałów).
+      vmhost_service_user:
+        type: str
+        default: vmsvc
+        description: Standardowe, ukryte konto uruchamiające Lima i QEMU.
+      vmhost_service_user_fullname:
+        type: str
+        default: Lima VM service
+        description: Pełna nazwa konta serwisowego.
+      vmhost_service_user_shell:
+        type: str
+        default: /bin/zsh
+        description: Powłoka konta serwisowego.
+      vmhost_share_group:
+        type: str
+        default: vmshare
+        description: Grupa udziałów (administrator i konto serwisowe).
+      vmhost_share_group_gid:
+        type: int
+        default: 3001
+        description: GID grupy udziałów, ten sam w gościu.
+      vmhost_network_group:
+        type: str
+        default: limanet
+        description: Grupa uprawniona do socket_vmnet (group w networks.yaml).
+      vmhost_homebrew_prefix:
+        type: str
+        default: /opt/homebrew
+        description: Katalog Homebrew.
+      vmhost_homebrew_formulae:
+        type: list
+        elements: str
+        default: [lima, qemu]
+        description: Formuły instalowane przez rolę homebrew.
+      vmhost_min_macos_version:
+        type: str
+        default: "26.0"
+        description: Poniżej tej wersji rola ostrzega.
+      vmhost_bridged_interface:
+        type: str
+        default: ""
+        description: Interfejs dla sieci bridged; pusty oznacza wykrycie przez networksetup.
+      vmhost_ethernet_port_regex:
+        type: str
+        default: "^Ethernet"
+        description: Wzorzec nazwy portu sprzętowego przy wykrywaniu.
+      vmhost_socket_vmnet_version:
+        type: str
+        default: v1.2.2
+        description: Przypięty tag socket_vmnet.
+      vmhost_socket_vmnet_repo:
+        type: str
+        default: https://github.com/lima-vm/socket_vmnet.git
+        description: Repozytorium socket_vmnet.
+      vmhost_socket_vmnet_prefix:
+        type: str
+        default: /opt/socket_vmnet
+        description: Katalog instalacji socket_vmnet (tylko root).
+      vmhost_socket_vmnet_src_dir:
+        type: str
+        default: /private/var/tmp/socket_vmnet-src
+        description: Katalog źródeł do budowania.
+      vmhost_lima_sudoers_path:
+        type: str
+        default: /private/etc/sudoers.d/lima
+        description: Plik sudoers Lima.
+      vmhost_lima_var_run:
+        type: str
+        default: /private/var/run/lima
+        description: Katalog plików PID socket_vmnet.
+      vmhost_instance_defaults:
+        type: dict
+        description: Wartości domyślne łączone z każdą instancją.
+      vmhost_instances:
+        type: list
+        elements: dict
+        default: []
+        description: Instancje Lima.
+        options:
+          name:
+            type: str
+            required: true
+            description: Nazwa instancji ([a-z0-9-]).
+          cpus:
+            type: int
+            description: Liczba vCPU.
+          memory_gib:
+            type: int
+            description: Pamięć w GiB.
+          disk_gib:
+            type: int
+            description: Dysk w GiB (tylko powiększanie).
+          network:
+            type: str
+            choices: [bridged, portforward]
+            description: Tryb sieci.
+          mac_address:
+            type: str
+            description: Stały, lokalnie administrowany MAC (rezerwacja DHCP), małe litery.
+          ssh_port:
+            type: int
+            description: Stały port SSH Lima na 127.0.0.1 Maca; 0 oznacza losowy.
+          paas:
+            type: str
+            choices: [dokploy, coolify, none]
+            description: PaaS w gościu; wyznacza porty i adres panelu.
+          template:
+            type: str
+            description: Szablon Lima przy tworzeniu (domyślnie template:ubuntu-24.04).
+          allow_restart:
+            type: bool
+            description: Nadpisuje vmhost_allow_restart dla instancji.
+          forward_ports:
+            type: list
+            elements: dict
+            description: Wpisy portForwards Lima dla trybu portforward (guestPort, hostPort, proto).
+          shares:
+            type: list
+            elements: dict
+            description: Udziały hosta.
+            options:
+              host_path:
+                type: str
+                required: true
+                description: Katalog na Macu (poza katalogami domowymi; /Users/Shared albo /Volumes/...).
+              guest_path:
+                type: str
+                required: true
+                description: Punkt montowania w gościu.
+              writable:
+                type: bool
+                default: false
+                description: Zapis z gościa.
+      vmhost_guest_authorized_keys:
+        type: list
+        elements: str
+        default: []
+        description: Klucze publiczne dodawane do authorized_keys użytkownika gościa.
+      vmhost_allow_restart:
+        type: bool
+        default: false
+        description: Stosuj zmiany istniejących VM przez zatrzymanie; inaczej tylko raport.
+      vmhost_mount_type:
+        type: str
+        default: 9p
+        choices: [9p, reverse-sshfs]
+        description: Typ montowania udziałów dla vmType qemu.
+      vmhost_bridged_disable_port_forwarding:
+        type: bool
+        default: true
+        description: W trybie bridged wyłącza automatyczne przekierowanie portów gościa na 127.0.0.1.
+      vmhost_manage_share_dirs:
+        type: bool
+        default: true
+        description: Twórz katalogi udziałów z grupą, 2770 i dziedziczonym ACL.
+      vmhost_external_enable_ownership:
+        type: bool
+        default: false
+        description: Włącz respektowanie własności (diskutil enableOwnership) na woluminach zewnętrznych udziałów.
+      vmhost_launchd_label_prefix:
+        type: str
+        default: local.lima
+        description: Prefiks etykiet LaunchDaemonów.
+      vmhost_wrapper_path:
+        type: str
+        default: /usr/local/libexec/boxstarter/lima-start
+        description: Ścieżka wrappera startowego.
+      vmhost_mount_wait_timeout:
+        type: int
+        default: 300
+        description: Czas oczekiwania wrappera na udziały (s).
+      vmhost_launchd_throttle_interval:
+        type: int
+        default: 30
+        description: ThrottleInterval LaunchDaemona (s).
+      vmhost_launchd_exit_timeout:
+        type: int
+        default: 180
+        description: ExitTimeOut LaunchDaemona (s).
+      vmhost_start_timeout:
+        type: int
+        default: 600
+        description: Czas oczekiwania na stan Running (s).
+      vmhost_disable_autologin:
+        type: bool
+        default: true
+        description: Usuń automatyczne logowanie.
+      vmhost_manage_ssh_group:
+        type: bool
+        default: true
+        description: Zarządzaj grupą com.apple.access_ssh.
+      vmhost_ssh_extra_users:
+        type: list
+        elements: str
+        default: []
+        description: Dodatkowe konta z dostępem SSH.
+      vmhost_power_settings:
+        type: dict
+        description: Ustawienia pmset -a.
+      vmhost_data_volume_enabled:
+        type: bool
+        default: false
+        description: Utwórz zaszyfrowany wolumin APFS na dane administratora.
+      vmhost_data_volume_name:
+        type: str
+        default: AdminData
+        description: Nazwa woluminu.
+      vmhost_data_volume_passphrase:
+        type: str
+        default: ""
+        no_log: true
+        description: Hasło woluminu (tylko z Ansible Vault).

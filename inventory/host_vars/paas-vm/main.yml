@@ -1,0 +1,20 @@
+---
+# Name of the Lima instance on the VM host that backs this inventory host.
+paas_vm_instance: paas
+paas_vm_host: macmini
+
+# network: bridged - connect directly to the VM's LAN address (DHCP reservation for mac_address).
+ansible_host: 192.168.1.50
+
+# network: portforward - connect to Lima's SSH port on the Mac's loopback through the Mac:
+# ansible_host: 127.0.0.1
+# ansible_port: 60022
+# ansible_ssh_common_args: "-o ProxyJump={{ hostvars[paas_vm_host]['macs_admin_user'] }}@{{ hostvars[paas_vm_host]['ansible_host'] }}"
+
+# Single source of truth: the PaaS selected for the instance in vm_hosts group vars.
+paas_guest_paas: >-
+  {{ (hostvars[paas_vm_host]['vmhost_instances'] | selectattr('name', 'equalto', paas_vm_instance) | first).paas | default('none') }}
+
+# Address shown in the summary for the panel. Default: the VM's own LAN address.
+# For portforward, use the Mac's address instead:
+# paas_guest_panel_host: "{{ hostvars[paas_vm_host]['ansible_host'] }}"

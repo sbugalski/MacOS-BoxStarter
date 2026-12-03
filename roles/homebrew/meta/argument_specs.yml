@@ -1,0 +1,53 @@
+---
+argument_specs:
+  main:
+    short_description: Instaluje pakiety Homebrew z inventory.
+    description:
+      - Sprawdza, że Homebrew jest zainstalowany (bootstrap.sh) i należy do konta, którym łączy się Ansible.
+      - Instaluje formuły i caski z homebrew_formulae i homebrew_casks.
+    options:
+      homebrew_prefix:
+        type: str
+        default: /opt/homebrew
+        description: Katalog instalacji Homebrew.
+      homebrew_formulae:
+        type: list
+        elements: str
+        default: []
+        description: Formuły dla hosta.
+      homebrew_casks:
+        type: list
+        elements: str
+        default: []
+        description: Caski dla hosta.
+      homebrew_update:
+        type: bool
+        default: false
+        description: Wykonaj brew update przed instalacją.
+  packages:
+    short_description: Instaluje pakiety zgłoszone przez inną rolę.
+    description:
+      - Punkt wejścia dla include_role z tasks_from packages.
+    options:
+      homebrew_prefix:
+        type: str
+        default: /opt/homebrew
+        description: Katalog instalacji Homebrew.
+      homebrew_packages_formulae:
+        type: list
+        elements: str
+        default: []
+        description: Formuły wymagane przez rolę wywołującą.
+      homebrew_packages_casks:
+        type: list
+        elements: str
+        default: []
+        description: Caski wymagane przez rolę wywołującą.
+      homebrew_packages_requester:
+        type: str
+        default: inventory
+        description: Nazwa roli zgłaszającej, widoczna w nazwach zadań.
+      homebrew_update:
+        type: bool
+        default: false
+        description: Wykonaj brew update przed instalacją.

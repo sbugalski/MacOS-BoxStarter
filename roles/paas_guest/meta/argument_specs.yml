@@ -1,0 +1,72 @@
+---
+argument_specs:
+  main:
+    short_description: Instaluje Dokploy albo Coolify w maszynie wirtualnej.
+    options:
+      paas_guest_paas:
+        type: str
+        choices: [dokploy, coolify, none]
+        default: none
+        description: Wybrany PaaS; nigdy oba naraz.
+      paas_guest_installer_dir:
+        type: str
+        default: /opt/boxstarter/paas
+        description: Katalog na pobrane instalatory i znaczniki.
+      paas_guest_dokploy_installer_url:
+        type: str
+        default: https://dokploy.com/install.sh
+        description: Oficjalny instalator Dokploy.
+      paas_guest_dokploy_installer_checksum:
+        type: str
+        default: ""
+        description: Opcjonalna suma kontrolna instalatora (sha256:...).
+      paas_guest_dokploy_version:
+        type: str
+        default: ""
+        description: Wersja Dokploy (pusta = najnowsza stabilna).
+      paas_guest_dokploy_swarm_init_args:
+        type: str
+        default: ""
+        description: Argumenty docker swarm init.
+      paas_guest_coolify_installer_url:
+        type: str
+        default: https://cdn.coollabs.io/coolify/install.sh
+        description: Oficjalny instalator Coolify.
+      paas_guest_coolify_installer_checksum:
+        type: str
+        default: ""
+        description: Opcjonalna suma kontrolna instalatora (sha256:...).
+      paas_guest_coolify_autoupdate:
+        type: bool
+        default: true
+        description: Automatyczne aktualizacje Coolify.
+      paas_guest_coolify_root_username:
+        type: str
+        default: ""
+        description: Opcjonalne konto administratora tworzone przez instalator.
+      paas_guest_coolify_root_email:
+        type: str
+        default: ""
+        description: E-mail konta administratora.
+      paas_guest_coolify_root_password:
+        type: str
+        default: ""
+        no_log: true
+        description: Hasło konta administratora (tylko z Ansible Vault).
+      paas_guest_coolify_address_pool_base:
+        type: str
+        default: ""
+        description: Pula adresów Dockera dla Coolify.
+      paas_guest_advertise_addr:
+        type: str
+        description: Adres ogłaszany przez PaaS.
+      paas_guest_panel_host:
+        type: str
+        description: Adres panelu w podsumowaniu.
+      paas_guest_requirements:
+        type: dict
+        description: Minimalne zasoby dla każdego PaaS.
+      paas_guest_panel_timeout:
+        type: int
+        default: 600
+        description: Czas oczekiwania na panel (s).

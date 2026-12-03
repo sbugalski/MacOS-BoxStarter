@@ -1,0 +1,5 @@
+---
+# TODO: clone dotfiles_repo for dotfiles_user and link files (ansible.builtin.git, ansible.builtin.file state=link).
+- name: Obszar dotfiles nie jest jeszcze zaimplementowany
+  ansible.builtin.debug:
+    msg: "TODO: rola dotfiles to szkielet; zobacz roles/dotfiles/README.md"
