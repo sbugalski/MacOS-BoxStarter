@@ -1,0 +1,43 @@
+---
+# Internal values derived from defaults; not meant to be overridden.
+vmhost_limactl: "{{ vmhost_homebrew_prefix }}/bin/limactl"
+vmhost_service_home: "/Users/{{ vmhost_service_user }}"
+vmhost_lima_home: "{{ vmhost_service_home }}/.lima"
+vmhost_service_logs_dir: "{{ vmhost_service_home }}/Library/Logs"
+vmhost_service_path: "{{ vmhost_homebrew_prefix }}/bin:{{ vmhost_homebrew_prefix }}/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+vmhost_socket_vmnet_bin: "{{ vmhost_socket_vmnet_prefix }}/bin/socket_vmnet"
+
+# Prefix for commands run as the service user from a root task: sudo resets PATH and
+# HOME, so both are set explicitly (Homebrew's bin is needed for qemu-system-aarch64).
+vmhost_as_service_user:
+  - /usr/bin/sudo
+  - -n
+  - -H
+  - -u
+  - "{{ vmhost_service_user }}"
+  - /usr/bin/env
+  - "PATH={{ vmhost_service_path }}"
+  - "HOME={{ vmhost_service_home }}"
+  - "USER={{ vmhost_service_user }}"
+  - "LOGNAME={{ vmhost_service_user }}"
+
+# Go template for limactl, not Jinja.
+vmhost_limactl_status_format: !unsafe "--format={{.Status}}"
+
+# Ports published by each PaaS (Lima portForwards entries), used in portforward mode.
+vmhost_paas_ports:
+  dokploy:
+    - { guestPort: 80, proto: tcp }
+    - { guestPort: 443, proto: tcp }
+    - { guestPort: 443, proto: udp }
+    - { guestPort: 3000, proto: tcp }
+  coolify:
+    - { guestPort: 80, proto: tcp }
+    - { guestPort: 443, proto: tcp }
+    - { guestPort: 8000, proto: tcp }
+    - { guestPort: 6001, proto: tcp }
+    - { guestPort: 6002, proto: tcp }
+  none: []
+vmhost_paas_panel_port:
+  dokploy: 3000
+  coolify: 8000

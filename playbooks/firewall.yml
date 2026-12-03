@@ -1,0 +1,7 @@
+---
+- name: Zapora aplikacji macOS
+  hosts: macs
+  tags: [firewall]
+  become: false
+  roles:
+    - role: firewall

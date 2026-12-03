@@ -1,0 +1,54 @@
+---
+# Role vmhost: Lima (vmType: qemu) VMs started at boot by system LaunchDaemons.
+# Full variable reference: roles/vmhost/defaults/main.yml and roles/vmhost/README.md.
+
+vmhost_admin_user: "{{ macs_admin_user }}"
+vmhost_homebrew_prefix: "{{ macs_homebrew_prefix }}"
+vmhost_service_user: vmsvc
+
+# Public keys allowed to log in to every VM as the guest user (Ansible for paas_guest uses one of them).
+# TODO: paste the administrator's public key (cat ~/.ssh/id_ed25519.pub on the computer running Ansible).
+vmhost_guest_authorized_keys: []
+#  - "ssh-ed25519 AAAAC3Nza... admin@laptop"
+
+# Changes to network, shares or resources of an existing VM need a stop. false: only report them.
+vmhost_allow_restart: false
+
+vmhost_instances:
+  - name: paas
+    cpus: 4
+    memory_gib: 8
+    disk_gib: 100
+    # bridged: VM gets its own LAN address from the router (recommended)
+    # portforward: VM ports are published on the Mac's address (fallback)
+    network: bridged
+    # Fixed, locally administered MAC: reserve an IP for it in the router's DHCP.
+    mac_address: "52:55:55:a1:b2:c3"
+    # Fixed SSH port of Lima on 127.0.0.1 of the Mac (required for portforward, useful for ProxyJump).
+    ssh_port: 60022
+    # dokploy | coolify | none: drives forwarded ports (portforward) and the summary.
+    # The paas_guests inventory reads this value, so it is set in one place.
+    paas: dokploy
+    shares:
+      - host_path: /Users/Shared/vmdata
+        guest_path: /mnt/vmdata
+        writable: true
+    # External disk example: must be mounted at boot without login (see README).
+    #  - host_path: /Volumes/VMData/backups
+    #    guest_path: /mnt/backups
+    #    writable: true
+
+# Optional encrypted APFS volume for the administrator's data (passphrase in vault.yml).
+vmhost_data_volume_enabled: false
+# vmhost_data_volume_passphrase: "{{ vault_vmhost_data_volume_passphrase }}"
+
+# Firewall exceptions requested by this area; consumed only by role firewall (docs/conventions.md).
+# Needed only for network: portforward, where limactl itself listens on the Mac.
+firewall_exceptions_vmhost: >-
+  {{
+    [{'name': 'Lima (przekierowanie portów VM)',
+      'program': macs_homebrew_prefix ~ '/bin/limactl',
+      'action': 'allow'}]
+    if (vmhost_instances | selectattr('network', 'equalto', 'portforward') | list | length > 0)
+    else []
+  }}

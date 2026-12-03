@@ -1,0 +1,17 @@
+---
+argument_specs:
+  main:
+    short_description: "Szkielet: zapora aplikacji macOS, jedyny właściciel jej stanu."
+    options:
+      firewall_enabled:
+        type: bool
+        default: true
+        description: Zapora aplikacji włączona.
+      firewall_stealth_mode:
+        type: bool
+        default: true
+        description: Tryb ukrycia.
+      firewall_block_all:
+        type: bool
+        default: false
+        description: Blokuj wszystkie połączenia przychodzące.

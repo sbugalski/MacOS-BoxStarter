@@ -1,0 +1,16 @@
+---
+# Homebrew prefix: /opt/homebrew on Apple Silicon.
+homebrew_prefix: /opt/homebrew
+
+# Packages for the host (inventory). Other roles request their own packages through
+# tasks_from: packages (see README.md and docs/conventions.md).
+homebrew_formulae: []
+homebrew_casks: []
+
+# Run "brew update" before installing.
+homebrew_update: false
+
+# Request API used by include_role ... tasks_from: packages.
+homebrew_packages_formulae: []
+homebrew_packages_casks: []
+homebrew_packages_requester: inventory

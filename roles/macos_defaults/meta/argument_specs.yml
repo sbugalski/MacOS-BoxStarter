@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: "Szkielet: ustawienia macOS przez defaults (community.general.osx_defaults)."
+    options:
+      macos_defaults_settings:
+        type: list
+        elements: dict
+        default: []
+        description: Ustawienia do zastosowania.

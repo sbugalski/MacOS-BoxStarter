@@ -1,0 +1,37 @@
+---
+- name: Odczytaj ustawienia zasilania
+  ansible.builtin.command:
+    argv: [/usr/bin/pmset, -g, custom]
+  register: vmhost_pmset
+  changed_when: false
+  check_mode: false
+
+- name: Porównaj ustawienia zasilania
+  ansible.builtin.set_fact:
+    vmhost_power_expected: >-
+      {{ vmhost_power_settings | dict2items | map(attribute='key')
+         | zip(vmhost_power_settings | dict2items | map(attribute='value') | map('string')) | map('list') | list }}
+    vmhost_power_current: "{{ vmhost_pmset.stdout | regex_findall('(?m)^\\s*([A-Za-z]+)\\s+(\\d+)') | map('list') | list }}"
+
+- name: Wylicz różnice zasilania
+  ansible.builtin.set_fact:
+    # Only keys that pmset reports; unknown keys would never converge.
+    vmhost_power_missing: >-
+      {{ vmhost_power_expected | difference(vmhost_power_current) | selectattr('0', 'in', vmhost_power_keys) | list }}
+    vmhost_power_unknown: "{{ vmhost_power_expected | map('first') | reject('in', vmhost_power_keys) | list }}"
+  vars:
+    vmhost_power_keys: "{{ vmhost_power_current | map('first') | list }}"
+
+- name: Ustaw zasilanie (autorestart, bez usypiania, Wake on LAN)
+  ansible.builtin.command:
+    argv: "{{ ['/usr/bin/pmset', '-a'] + (vmhost_power_expected | flatten) }}"
+  changed_when: true
+  become: true
+  when: vmhost_power_missing | length > 0
+
+- name: Zgłoś nieobsługiwane ustawienia zasilania
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: "pmset -g custom nie pokazuje: {{ vmhost_power_unknown | join(', ') }}; sprawdź ręcznie, czy ten Mac je obsługuje."
+  when: vmhost_power_unknown | length > 0

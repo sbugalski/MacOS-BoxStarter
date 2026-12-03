@@ -1,0 +1,54 @@
+---
+# Stops the VM through launchd (SIGTERM to the host agent, which shuts the guest down),
+# applies the same flags as at creation with "limactl edit", and leaves the service
+# unloaded; launchd.yml bootstraps it again.
+- name: "Wyładuj LaunchDaemon: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, bootout, "system/{{ vmhost_vm_label }}"]
+  register: vmhost_bootout
+  changed_when: vmhost_bootout.rc | default(1) == 0
+  # 3: no such process, 113: service not loaded
+  failed_when: vmhost_bootout.rc | default(0) not in [0, 3, 113]
+  become: true
+
+- name: "Czekaj na wyładowanie usługi: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, print, "system/{{ vmhost_vm_label }}"]
+  register: vmhost_unload_wait
+  until: vmhost_unload_wait.rc != 0
+  retries: "{{ ((vmhost_launchd_exit_timeout | int) / 5 + 4) | int }}"
+  delay: 5
+  changed_when: false
+  failed_when: vmhost_unload_wait.rc == 0
+  become: true
+  when: not ansible_check_mode
+
+- name: "Czekaj na zatrzymanie VM: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'list', vmhost_limactl_status_format, vmhost_vm.name] }}"
+    chdir: /private/tmp
+  register: vmhost_stop_wait
+  until: vmhost_stop_wait.stdout | trim != 'Running'
+  retries: 12
+  delay: 5
+  changed_when: false
+  failed_when: false
+  become: true
+  when: not ansible_check_mode
+
+- name: "Zatrzymaj VM uruchomioną poza launchd: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'stop', '--tty=false', vmhost_vm.name] }}"
+    chdir: /private/tmp
+  changed_when: true
+  become: true
+  when:
+    - not ansible_check_mode
+    - vmhost_stop_wait.stdout | default('') | trim == 'Running'
+
+- name: "Zastosuj konfigurację (limactl edit): VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'edit', '--tty=false', vmhost_vm.name] + vmhost_vm_config_args }}"
+    chdir: /private/tmp
+  changed_when: true
+  become: true

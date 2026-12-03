@@ -1,0 +1,5 @@
+---
+collections:
+  # homebrew, homebrew_cask, osx_defaults, make
+  - name: community.general
+    version: ">=10.0.0"

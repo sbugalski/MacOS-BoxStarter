@@ -1,0 +1,6 @@
+---
+- name: Przeładuj zmienione LaunchDaemony Lima
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/launchd_reload.yml"
+  loop: "{{ vmhost_launchd_changed_labels }}"
+  loop_control:
+    loop_var: vmhost_reload_label

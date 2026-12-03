@@ -1,0 +1,42 @@
+---
+# Entry point for other roles:
+#   - ansible.builtin.include_role:
+#       name: homebrew
+#       tasks_from: packages
+#     vars:
+#       homebrew_packages_formulae: [lima, qemu]
+#       homebrew_packages_requester: vmhost
+- name: "Sprawdź instalację Homebrew dla roli {{ homebrew_packages_requester }}"
+  ansible.builtin.stat:
+    path: "{{ homebrew_prefix }}/bin/brew"
+  register: homebrew_brew_stat
+
+- name: "Wymagaj Homebrew i konta właściciela dla roli {{ homebrew_packages_requester }}"
+  ansible.builtin.assert:
+    that:
+      - homebrew_brew_stat.stat.exists
+      - homebrew_brew_stat.stat.pw_name == ansible_facts['user_id']
+    fail_msg: >-
+      Brak Homebrew w {{ homebrew_prefix }} albo należy on do innego konta
+      ({{ homebrew_brew_stat.stat.pw_name | default('brak') }}) niż połączenie Ansible
+      ({{ ansible_facts['user_id'] }}). Uruchom bootstrap.sh z konta administratora,
+      a Ansible z tego samego konta.
+    quiet: true
+
+- name: "Zainstaluj formuły Homebrew dla roli {{ homebrew_packages_requester }}"
+  community.general.homebrew:
+    name: "{{ homebrew_packages_formulae }}"
+    state: present
+    path: "{{ homebrew_prefix }}/bin"
+    update_homebrew: "{{ homebrew_update | bool }}"
+  # Homebrew refuses to run as root.
+  become: false
+  when: homebrew_packages_formulae | length > 0
+
+- name: "Zainstaluj caski Homebrew dla roli {{ homebrew_packages_requester }}"
+  community.general.homebrew_cask:
+    name: "{{ homebrew_packages_casks }}"
+    state: present
+    path: "{{ homebrew_prefix }}/bin"
+  become: false
+  when: homebrew_packages_casks | length > 0

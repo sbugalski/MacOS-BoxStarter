@@ -1,0 +1,83 @@
+---
+# One Lima instance: desired configuration, create or reconcile, LaunchDaemon.
+- name: "Wylicz sieć i przekierowania: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_vm_label: "{{ vmhost_launchd_label_prefix }}.{{ vmhost_vm.name }}"
+    vmhost_vm_dir: "{{ vmhost_lima_home }}/{{ vmhost_vm.name }}"
+    vmhost_vm_allow_restart: "{{ vmhost_vm.allow_restart | default(vmhost_allow_restart) | bool }}"
+    vmhost_vm_networks: >-
+      {{ [{'lima': 'bridged'} | combine({'macAddress': vmhost_vm.mac_address} if vmhost_vm.mac_address | length > 0 else {})]
+         if vmhost_vm.network == 'bridged' else [] }}
+    # portforward: publish on all Mac addresses. bridged: the VM has its own LAN address, so
+    # Lima's automatic forwarding of guest ports to 127.0.0.1 is switched off.
+    vmhost_vm_port_forwards: >-
+      {{ ((vmhost_vm.forward_ports if vmhost_vm.forward_ports is not none else vmhost_paas_ports[vmhost_vm.paas])
+          | map('combine', {'hostIP': '0.0.0.0'}) | list)
+         if vmhost_vm.network == 'portforward'
+         else ([{'guestIP': '127.0.0.1', 'proto': 'any', 'ignore': true}] if vmhost_bridged_disable_port_forwarding | bool else []) }}
+    vmhost_vm_provision:
+      - mode: system
+        script: "{{ lookup('ansible.builtin.template', 'guest-provision.sh.j2') }}"
+    vmhost_vm_mounts: []
+    vmhost_vm_mount_args: []
+
+- name: "Wylicz udziały: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_vm_mounts: >-
+      {{ vmhost_vm_mounts + [{'location': vmhost_share.host_path, 'mountPoint': vmhost_share.guest_path,
+                               'writable': vmhost_share.writable | default(false) | bool}] }}
+    # --mount-only sets mountPoint = location; --set moves it to guest_path.
+    vmhost_vm_mount_args: >-
+      {{ vmhost_vm_mount_args + ['--mount-only=' ~ vmhost_share.host_path ~ (':w' if vmhost_share.writable | default(false) | bool else ''),
+                                 '--set=.mounts[' ~ vmhost_share_index ~ '].mountPoint = ' ~ (vmhost_share.guest_path | to_json)] }}
+  loop: "{{ vmhost_vm.shares }}"
+  loop_control:
+    loop_var: vmhost_share
+    index_var: vmhost_share_index
+    label: "{{ vmhost_share.host_path }}"
+
+- name: "Wylicz konfigurację docelową i argumenty limactl: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    # Keys compared with the instance's lima.yaml to detect drift.
+    vmhost_vm_desired:
+      cpus: "{{ vmhost_vm.cpus | int }}"
+      memory: "{{ vmhost_vm.memory_gib | int }}GiB"
+      disk: "{{ vmhost_vm.disk_gib | int }}GiB"
+      mountType: "{{ vmhost_mount_type }}"
+      mounts: "{{ vmhost_vm_mounts }}"
+      networks: "{{ vmhost_vm_networks }}"
+      portForwards: "{{ vmhost_vm_port_forwards }}"
+      sshLocalPort: "{{ vmhost_vm.ssh_port | int }}"
+      provision: "{{ vmhost_vm_provision }}"
+    # Same flags for "limactl create" and "limactl edit".
+    vmhost_vm_config_args: >-
+      {{ ['--cpus=' ~ (vmhost_vm.cpus | int), '--memory=' ~ (vmhost_vm.memory_gib | int), '--disk=' ~ (vmhost_vm.disk_gib | int),
+          '--mount-type=' ~ vmhost_mount_type, '--ssh-port=' ~ (vmhost_vm.ssh_port | int)]
+         + (vmhost_vm_mount_args if vmhost_vm_mounts | length > 0 else ['--mount-none'])
+         + ['--set=.networks = ' ~ (vmhost_vm_networks | to_json),
+            '--set=.portForwards = ' ~ (vmhost_vm_port_forwards | to_json),
+            '--set=.provision = ' ~ (vmhost_vm_provision | to_json)] }}
+
+- name: "Sprawdź, czy instancja istnieje: VM {{ vmhost_vm.name }}"
+  ansible.builtin.stat:
+    path: "{{ vmhost_vm_dir }}/lima.yaml"
+  register: vmhost_vm_limayaml_stat
+  become: true
+
+- name: "Utwórz instancję: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ vmhost_as_service_user
+         + [vmhost_limactl, 'create', '--name=' ~ vmhost_vm.name, '--vm-type=qemu', '--tty=false']
+         + vmhost_vm_config_args + [vmhost_vm.template] }}
+    chdir: /private/tmp
+    creates: "{{ vmhost_vm_dir }}/lima.yaml"
+  become: true
+  when: not vmhost_vm_limayaml_stat.stat.exists
+
+- name: "Porównaj z istniejącą konfiguracją: VM {{ vmhost_vm.name }}"
+  ansible.builtin.include_tasks: instance_drift.yml
+  when: vmhost_vm_limayaml_stat.stat.exists
+
+- name: "LaunchDaemon: VM {{ vmhost_vm.name }}"
+  ansible.builtin.include_tasks: launchd.yml

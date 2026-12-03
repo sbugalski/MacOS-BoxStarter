@@ -1,0 +1,64 @@
+---
+# Lima accepts socket_vmnet for sudoers only from a root-owned path that no other user can
+# modify, so it is built from a pinned tag instead of using the Homebrew formula.
+- name: Odczytaj wersję zainstalowanego socket_vmnet
+  ansible.builtin.command:
+    argv: ["{{ vmhost_socket_vmnet_bin }}", --version]
+  register: vmhost_socket_vmnet_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "Zbuduj i zainstaluj socket_vmnet {{ vmhost_socket_vmnet_version }}"
+  when: vmhost_socket_vmnet_installed.rc != 0 or (vmhost_socket_vmnet_installed.stdout | trim) != vmhost_socket_vmnet_version
+  become: true
+  block:
+    # Full clone: the Makefile embeds "git describe" as the version, which the check above compares.
+    - name: Pobierz źródła socket_vmnet
+      ansible.builtin.git:
+        repo: "{{ vmhost_socket_vmnet_repo }}"
+        dest: "{{ vmhost_socket_vmnet_src_dir }}"
+        version: "{{ vmhost_socket_vmnet_version }}"
+        force: true
+
+    - name: Zbuduj socket_vmnet
+      community.general.make:
+        chdir: "{{ vmhost_socket_vmnet_src_dir }}"
+        target: all
+
+    - name: Zainstaluj binaria socket_vmnet
+      community.general.make:
+        chdir: "{{ vmhost_socket_vmnet_src_dir }}"
+        target: install.bin
+        params:
+          PREFIX: "{{ vmhost_socket_vmnet_prefix }}"
+
+- name: Wymuś własność root:wheel ścieżki socket_vmnet
+  ansible.builtin.file:
+    path: "{{ vmhost_socket_vmnet_path }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  become: true
+  loop:
+    - "{{ vmhost_socket_vmnet_prefix }}"
+    - "{{ vmhost_socket_vmnet_prefix }}/bin"
+  loop_control:
+    loop_var: vmhost_socket_vmnet_path
+
+- name: Wymuś własność root:wheel binariów socket_vmnet
+  ansible.builtin.file:
+    path: "{{ vmhost_socket_vmnet_prefix }}/bin/{{ vmhost_socket_vmnet_file }}"
+    state: file
+    owner: root
+    group: wheel
+    mode: "0755"
+  become: true
+  # In check mode the files may not exist yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+  loop:
+    - socket_vmnet
+    - socket_vmnet_client
+  loop_control:
+    loop_var: vmhost_socket_vmnet_file

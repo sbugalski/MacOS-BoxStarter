@@ -1,0 +1,65 @@
+---
+- name: "Czekaj na stan Running: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: "{{ vmhost_as_service_user + [vmhost_limactl, 'list', vmhost_limactl_status_format, vmhost_vm.name] }}"
+    chdir: /private/tmp
+  register: vmhost_vm_status
+  until: vmhost_vm_status.stdout | trim == 'Running'
+  retries: "{{ ((vmhost_start_timeout | int) / 10) | int }}"
+  delay: 10
+  changed_when: false
+  failed_when: false
+  become: true
+  when: not ansible_check_mode
+
+- name: "Zgłoś nieudany start: VM {{ vmhost_vm.name }}"
+  ansible.builtin.fail:
+    msg:
+      - >-
+        VM {{ vmhost_vm.name }} nie osiągnęła stanu Running w {{ vmhost_start_timeout }} s
+        (stan: '{{ vmhost_vm_status.stdout | default('') | trim }}', {{ vmhost_vm_status.stderr | default('') }}).
+      - "Logi (sudo less ...):"
+      - "  {{ vmhost_service_logs_dir }}/lima-{{ vmhost_vm.name }}.log  (wrapper i launchd)"
+      - "  {{ vmhost_lima_home }}/{{ vmhost_vm.name }}/ha.stderr.log  (host agent Lima)"
+      - "  {{ vmhost_lima_home }}/{{ vmhost_vm.name }}/serial*.log  (konsola gościa)"
+      - "  {{ vmhost_lima_home }}/_networks/  (socket_vmnet, sieć bridged)"
+      - "Stan usługi: sudo launchctl print system/{{ vmhost_launchd_label_prefix }}.{{ vmhost_vm.name }}"
+  when:
+    - not ansible_check_mode
+    - vmhost_vm_status.stdout | default('') | trim != 'Running'
+
+- name: "Odczytaj adres IP i MAC gościa: VM {{ vmhost_vm.name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ vmhost_as_service_user
+         + [vmhost_limactl, 'shell', '--tty=false', '--workdir=/', vmhost_vm.name, '--',
+            'sh', '-c', 'cat /sys/class/net/lima0/address; ip -4 -o addr show dev lima0'] }}
+    chdir: /private/tmp
+  register: vmhost_vm_addr
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+  when:
+    - not ansible_check_mode
+    - vmhost_vm.network == 'bridged'
+
+- name: "Dodaj do podsumowania: VM {{ vmhost_vm.name }}"
+  ansible.builtin.set_fact:
+    vmhost_summary_vms: "{{ vmhost_summary_vms + [vmhost_vm_summary] }}"
+  vars:
+    vmhost_vm_ip: >-
+      {{ (vmhost_vm_addr.stdout | default('') | regex_search('inet (\d+\.\d+\.\d+\.\d+)', '\1') | default([], true) | first | default('?'))
+         if vmhost_vm.network == 'bridged' else (vmhost_host_ip.stdout | default('?')) }}
+    vmhost_vm_summary:
+      name: "{{ vmhost_vm.name }}"
+      network: "{{ vmhost_vm.network }}"
+      ip: "{{ vmhost_vm_ip }}"
+      mac: >-
+        {{ (vmhost_vm_addr.stdout_lines | default([]) | first | default(vmhost_vm.mac_address or '?'))
+           if vmhost_vm.network == 'bridged' else 'n/d (porty na adresie Maca)' }}
+      panel: >-
+        {{ ('http://' ~ vmhost_vm_ip ~ ':' ~ vmhost_paas_panel_port[vmhost_vm.paas]) if vmhost_vm.paas in vmhost_paas_panel_port else 'brak (paas: none)' }}
+      ssh: >-
+        {{ ('ssh ' ~ vmhost_service_user ~ '@' ~ vmhost_vm_ip) if vmhost_vm.network == 'bridged'
+           else ('ssh -J ' ~ vmhost_admin_user ~ '@<mac> -p ' ~ vmhost_vm.ssh_port ~ ' ' ~ vmhost_service_user ~ '@127.0.0.1') }}

@@ -1,0 +1,19 @@
+---
+# Connection: local run on the Mac (bootstrap.sh prints the command) or SSH from another computer.
+ansible_connection: "{{ 'local' if (boxstarter_local | bool) else 'ssh' }}"
+ansible_python_interpreter: "{{ ansible_playbook_python if (boxstarter_local | bool) else '/usr/bin/python3' }}"
+
+# Administrator account that owns Homebrew and runs Ansible over SSH. TODO: set your account name.
+macs_admin_user: admin
+ansible_user: "{{ macs_admin_user }}"
+
+# become = sudo. Either pass --ask-become-pass, or keep the password in vault.yml
+# (see vault.yml.example) and uncomment:
+# ansible_become_password: "{{ vault_macs_become_password }}"
+
+macs_homebrew_prefix: /opt/homebrew
+
+# Role homebrew: packages for every Mac. Roles add their own requirements themselves.
+homebrew_prefix: "{{ macs_homebrew_prefix }}"
+homebrew_formulae: []
+homebrew_casks: []

@@ -1,0 +1,21 @@
+---
+- name: Sprawdź wybór PaaS i system gościa
+  ansible.builtin.assert:
+    that:
+      - paas_guest_paas in ['dokploy', 'coolify', 'none']
+      - ansible_facts['system'] == 'Linux'
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['architecture'] in ['aarch64', 'x86_64']
+    fail_msg: >-
+      paas_guest_paas musi być dokploy, coolify albo none (jest {{ paas_guest_paas }}); gość: Ubuntu
+      (jest {{ ansible_facts['distribution'] | default('?') }} {{ ansible_facts['architecture'] | default('?') }}).
+    quiet: true
+
+- name: Instalacja PaaS
+  ansible.builtin.include_tasks: install.yml
+  when: paas_guest_paas != 'none'
+
+- name: Brak PaaS dla tej maszyny
+  ansible.builtin.debug:
+    msg: "paas_guest_paas: none - nic do zainstalowania."
+  when: paas_guest_paas == 'none'

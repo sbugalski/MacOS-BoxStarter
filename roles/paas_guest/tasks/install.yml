@@ -1,0 +1,115 @@
+---
+- name: Ustal parametry wybranego PaaS
+  ansible.builtin.set_fact:
+    paas_guest_other: "{{ 'coolify' if paas_guest_paas == 'dokploy' else 'dokploy' }}"
+    paas_guest_req: "{{ paas_guest_requirements[paas_guest_paas] }}"
+    paas_guest_panel_port: "{{ 3000 if paas_guest_paas == 'dokploy' else 8000 }}"
+    paas_guest_marker: "{{ paas_guest_installer_dir }}/{{ paas_guest_paas }}.installed"
+
+# /etc/dokploy and /data/coolify/source are created by the respective installers.
+- name: Sprawdź ślady obu PaaS
+  ansible.builtin.stat:
+    path: "{{ paas_guest_stat_path }}"
+  register: paas_guest_traces
+  loop:
+    - /etc/dokploy
+    - /data/coolify/source/docker-compose.yml
+  loop_control:
+    loop_var: paas_guest_stat_path
+
+- name: Nie instaluj dwóch PaaS naraz
+  ansible.builtin.assert:
+    that:
+      - not paas_guest_traces.results[1 if paas_guest_other == 'coolify' else 0].stat.exists
+    fail_msg: >-
+      W tej VM jest już {{ paas_guest_other }}. Dokploy i Coolify konkurują o porty 80 i 443;
+      odinstaluj {{ paas_guest_other }} albo utwórz osobną VM.
+    quiet: true
+
+- name: Sprawdź zasoby gościa
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['memtotal_mb'] | int >= paas_guest_req.memory_mb | int
+      - ansible_facts['processor_vcpus'] | int >= paas_guest_req.cpus | int
+      - paas_guest_root_free_gb | float >= paas_guest_req.disk_gb | float or paas_guest_already_installed
+    fail_msg: >-
+      {{ paas_guest_paas }} wymaga min. {{ paas_guest_req.memory_mb }} MB RAM, {{ paas_guest_req.cpus }} vCPU
+      i {{ paas_guest_req.disk_gb }} GB wolnego miejsca (jest {{ ansible_facts['memtotal_mb'] }} MB,
+      {{ ansible_facts['processor_vcpus'] }} vCPU, {{ paas_guest_root_free_gb }} GB). Zwiększ zasoby instancji w vmhost_instances.
+    quiet: true
+  vars:
+    paas_guest_root_free_gb: >-
+      {{ ((ansible_facts['mounts'] | selectattr('mount', 'equalto', '/') | first).size_available | default(0) / 1024**3) | round(1) }}
+    paas_guest_already_installed: "{{ paas_guest_traces.results[0 if paas_guest_paas == 'dokploy' else 1].stat.exists }}"
+
+- name: Utwórz katalog instalatorów
+  ansible.builtin.file:
+    path: "{{ paas_guest_installer_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: "Pobierz oficjalny instalator {{ paas_guest_paas }}"
+  ansible.builtin.get_url:
+    url: "{{ paas_guest_dokploy_installer_url if paas_guest_paas == 'dokploy' else paas_guest_coolify_installer_url }}"
+    dest: "{{ paas_guest_installer_dir }}/{{ paas_guest_paas }}-install.sh"
+    checksum: >-
+      {{ (paas_guest_dokploy_installer_checksum if paas_guest_paas == 'dokploy' else paas_guest_coolify_installer_checksum) or omit }}
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+# Both installers install Docker themselves (get.docker.com). The marker is written only
+# after a successful run, so a failed installation is retried on the next run.
+- name: "Zainstaluj {{ paas_guest_paas }}"
+  ansible.builtin.shell:
+    cmd: >-
+      /bin/bash {{ (paas_guest_installer_dir ~ '/' ~ paas_guest_paas ~ '-install.sh') | quote }}
+      && touch {{ paas_guest_marker | quote }}
+    creates: "{{ paas_guest_marker }}"
+    chdir: "{{ paas_guest_installer_dir }}"
+  environment: "{{ paas_guest_dokploy_env if paas_guest_paas == 'dokploy' else paas_guest_coolify_env }}"
+  become: true
+  no_log: "{{ paas_guest_coolify_root_password | length > 0 }}"
+  vars:
+    paas_guest_dokploy_env: >-
+      {{ {'ADVERTISE_ADDR': paas_guest_advertise_addr}
+         | combine({'DOKPLOY_VERSION': paas_guest_dokploy_version} if paas_guest_dokploy_version | length > 0 else {})
+         | combine({'DOCKER_SWARM_INIT_ARGS': paas_guest_dokploy_swarm_init_args} if paas_guest_dokploy_swarm_init_args | length > 0 else {}) }}
+    paas_guest_coolify_env: >-
+      {{ {'AUTOUPDATE': paas_guest_coolify_autoupdate | string | lower}
+         | combine({'ROOT_USERNAME': paas_guest_coolify_root_username,
+                    'ROOT_USER_EMAIL': paas_guest_coolify_root_email,
+                    'ROOT_USER_PASSWORD': paas_guest_coolify_root_password} if paas_guest_coolify_root_password | length > 0 else {})
+         | combine({'DOCKER_ADDRESS_POOL_BASE': paas_guest_coolify_address_pool_base} if paas_guest_coolify_address_pool_base | length > 0 else {}) }}
+
+- name: "Czekaj na panel {{ paas_guest_paas }}"
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ paas_guest_panel_port }}/"
+    status_code: [200, 301, 302, 307, 308]
+  register: paas_guest_panel
+  until: paas_guest_panel.status in [200, 301, 302, 307, 308]
+  retries: "{{ ((paas_guest_panel_timeout | int) / 10) | int }}"
+  delay: 10
+  when: not ansible_check_mode
+
+- name: Pierwsze logowanie
+  ansible.builtin.debug:
+    msg: "{{ paas_guest_first_login[paas_guest_paas] }}"
+  vars:
+    paas_guest_coolify_preset: Konto administratora utworzył instalator (ROOT_USERNAME).
+    paas_guest_coolify_register: >-
+      Zarejestruj konto administratora od razu: kto pierwszy otworzy rejestrację, zostaje administratorem
+      (okno 10 minut po starcie; potem: docker restart coolify).
+    paas_guest_first_login:
+      dokploy:
+        - "Panel: http://{{ paas_guest_panel_host }}:3000"
+        - "Pierwsza osoba, która otworzy panel, tworzy konto administratora: zrób to od razu."
+        - "Po skonfigurowaniu domeny z HTTPS: Web Server > Disable Port 3000 (port 3000 przestaje być potrzebny)."
+      coolify:
+        - "Panel: http://{{ paas_guest_panel_host }}:8000"
+        - "{{ paas_guest_coolify_preset if paas_guest_coolify_root_password | length > 0 else paas_guest_coolify_register }}"
+        - "Po ustawieniu domeny panelu porty 8000, 6001 i 6002 można zamknąć (ruch idzie przez 80/443)."

@@ -1,0 +1,141 @@
+---
+# One host directory shared with VMs. Internal paths are created; paths under /Volumes are
+# prepared only when the volume is mounted (never create placeholders on the system volume).
+- name: "Ustal typ ścieżki: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    vmhost_share_external: "{{ vmhost_share_path is match('^/Volumes/') }}"
+    vmhost_share_volume: "{{ '/Volumes/' ~ vmhost_share_path.split('/')[2] if vmhost_share_path is match('^/Volumes/[^/]+') else '' }}"
+
+- name: "Sprawdź wolumin zewnętrzny: udział {{ vmhost_share_path }}"
+  ansible.builtin.stat:
+    path: "{{ vmhost_stat_path }}"
+  register: vmhost_volume_stats
+  loop:
+    - /Volumes
+    - "{{ vmhost_share_volume }}"
+  loop_control:
+    loop_var: vmhost_stat_path
+  when: vmhost_share_external | bool
+
+- name: "Ustal, czy wolumin jest zamontowany: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    # A mounted volume has a different device than the /Volumes directory itself.
+    vmhost_share_mounted: >-
+      {{ (not vmhost_share_external | bool) or
+         (vmhost_volume_stats.results[1].stat.exists and
+          vmhost_volume_stats.results[1].stat.dev != vmhost_volume_stats.results[0].stat.dev) }}
+
+- name: "Zgłoś niepodłączony dysk: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: >-
+      Dysk {{ vmhost_share_volume }} nie jest zamontowany: podłącz go (albo odblokuj: diskutil apfs unlockVolume)
+      i uruchom ponownie obszar vmhost, żeby przygotować {{ vmhost_share_path }}.
+  when: not vmhost_share_mounted | bool
+
+- name: "Odczytaj właściwości woluminu: udział {{ vmhost_share_path }}"
+  ansible.builtin.command:
+    argv: [/usr/sbin/diskutil, info, -plist, "{{ vmhost_share_volume }}"]
+  register: vmhost_volume_info
+  changed_when: false
+  check_mode: false
+  when:
+    - vmhost_share_external | bool
+    - vmhost_share_mounted | bool
+
+- name: "Ustal system plików i własność: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    vmhost_volume_fs: "{{ vmhost_volume_info.stdout | regex_search('<key>FilesystemType</key>\\s*<string>([^<]*)</string>', '\\1') | first | default('') }}"
+    vmhost_volume_ownership: "{{ vmhost_volume_info.stdout is search('<key>GlobalPermissionsEnabled</key>\\s*<true/>') }}"
+  when:
+    - vmhost_share_external | bool
+    - vmhost_share_mounted | bool
+
+- name: "Włącz respektowanie własności na woluminie: udział {{ vmhost_share_path }}"
+  ansible.builtin.command:
+    argv: [/usr/sbin/diskutil, enableOwnership, "{{ vmhost_share_volume }}"]
+  changed_when: true
+  become: true
+  when:
+    - vmhost_share_external | bool
+    - vmhost_share_mounted | bool
+    - not vmhost_volume_ownership | bool
+    - vmhost_external_enable_ownership | bool
+
+- name: "Zgłoś ignorowaną własność: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: >-
+      Wolumin {{ vmhost_share_volume }} ignoruje własność plików (pliki widoczne jako należące do bieżącego
+      użytkownika, ACL bez znaczenia). Zostaw świadomie albo ustaw vmhost_external_enable_ownership: true
+      (diskutil enableOwnership).
+  when:
+    - vmhost_share_external | bool
+    - vmhost_share_mounted | bool
+    - not vmhost_volume_ownership | bool
+    - not vmhost_external_enable_ownership | bool
+
+- name: "Ustal obsługę ACL: udział {{ vmhost_share_path }}"
+  ansible.builtin.set_fact:
+    # exFAT/FAT/NTFS have no POSIX permissions nor ACLs.
+    vmhost_share_acl_capable: "{{ (not vmhost_share_external | bool) or (vmhost_volume_fs | default('') in ['apfs', 'hfs']) }}"
+
+- name: "Utwórz katalog z grupą i setgid: udział {{ vmhost_share_path }}"
+  ansible.builtin.file:
+    path: "{{ vmhost_share_path }}"
+    state: directory
+    owner: "{{ vmhost_admin_user }}"
+    group: "{{ vmhost_share_group }}"
+    mode: "2770"
+  become: true
+  when:
+    - vmhost_manage_share_dirs | bool
+    - vmhost_share_mounted | bool
+    - vmhost_share_acl_capable | bool
+
+- name: "Odczytaj ACL: udział {{ vmhost_share_path }}"
+  ansible.builtin.command:
+    argv: [/bin/ls, -lde, "{{ vmhost_share_path }}"]
+  register: vmhost_share_acl
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+  when:
+    - vmhost_manage_share_dirs | bool
+    - vmhost_share_mounted | bool
+    - vmhost_share_acl_capable | bool
+
+# Inherited ACE: files created by QEMU (service user) stay writable for the admin and
+# the other way round, regardless of each side's umask.
+- name: "Dodaj dziedziczone ACL dla grupy: udział {{ vmhost_share_path }}"
+  ansible.builtin.command:
+    argv:
+      - /bin/chmod
+      - +a
+      - "group:{{ vmhost_share_group }} allow {{ vmhost_share_acl_perms | join(',') }}"
+      - "{{ vmhost_share_path }}"
+  changed_when: true
+  become: true
+  vars:
+    vmhost_share_acl_perms:
+      - list
+      - add_file
+      - search
+      - delete
+      - add_subdirectory
+      - delete_child
+      - readattr
+      - writeattr
+      - readextattr
+      - writeextattr
+      - readsecurity
+      - file_inherit
+      - directory_inherit
+  when:
+    - vmhost_manage_share_dirs | bool
+    - vmhost_share_mounted | bool
+    - vmhost_share_acl_capable | bool
+    - vmhost_share_acl.stdout | default('') is not search('group:' ~ vmhost_share_group ~ ' allow .*file_inherit,directory_inherit')

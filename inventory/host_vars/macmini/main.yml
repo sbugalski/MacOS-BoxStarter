@@ -1,0 +1,3 @@
+---
+# Used only for SSH runs (boxstarter_local=false). Bonjour name or DHCP-reserved IP.
+ansible_host: macmini.local

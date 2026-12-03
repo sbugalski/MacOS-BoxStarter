@@ -1,0 +1,7 @@
+---
+- name: Zainstaluj pakiety Homebrew zdefiniowane w inventory
+  ansible.builtin.include_tasks: packages.yml
+  vars:
+    homebrew_packages_formulae: "{{ homebrew_formulae }}"
+    homebrew_packages_casks: "{{ homebrew_casks }}"
+    homebrew_packages_requester: inventory

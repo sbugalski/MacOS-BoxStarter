@@ -1,0 +1,32 @@
+# Managed by Ansible (role vmhost). Local changes are overwritten.
+# Lima networks for {{ vmhost_service_user }} ($LIMA_HOME/_config/networks.yaml).
+# Lima writes this file only when it is missing, so Ansible owns it.
+paths:
+  # Root-owned build from source; none of the parent directories is user-writable.
+  socketVMNet: "{{ vmhost_socket_vmnet_bin }}"
+  varRun: {{ vmhost_lima_var_run }}
+  sudoers: {{ vmhost_lima_sudoers_path }}
+
+# Group allowed to run socket_vmnet via sudo and to use its socket. Lima's default (admin)
+# does not include the service account.
+group: {{ vmhost_network_group }}
+
+networks:
+  user-v2:
+    mode: user-v2
+    gateway: 192.168.104.1
+    netmask: 255.255.255.0
+  shared:
+    mode: shared
+    gateway: 192.168.105.1
+    dhcpEnd: 192.168.105.254
+    netmask: 255.255.255.0
+  bridged:
+    mode: bridged
+    interface: {{ vmhost_bridged_iface }}
+    # bridged mode doesn't have a gateway; DHCP is managed by the LAN router
+  host:
+    mode: host
+    gateway: 192.168.106.1
+    dhcpEnd: 192.168.106.254
+    netmask: 255.255.255.0

@@ -1,0 +1,16 @@
+---
+# Whole configuration. Every area playbook carries its own tag, so one area can be run with
+#   ansible-playbook playbooks/site.yml --tags vmhost
+# Order matters: firewall runs after the areas that request exceptions from it.
+- name: Obszar base
+  ansible.builtin.import_playbook: base.yml
+- name: Obszar apps
+  ansible.builtin.import_playbook: apps.yml
+- name: Obszar dotfiles
+  ansible.builtin.import_playbook: dotfiles.yml
+- name: Obszar vmhost
+  ansible.builtin.import_playbook: vmhost.yml
+- name: Obszar firewall
+  ansible.builtin.import_playbook: firewall.yml
+- name: Obszar paas
+  ansible.builtin.import_playbook: paas.yml

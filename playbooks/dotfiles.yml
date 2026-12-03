@@ -1,0 +1,7 @@
+---
+- name: Pliki konfiguracyjne użytkownika
+  hosts: macs
+  tags: [dotfiles]
+  become: false
+  roles:
+    - role: dotfiles

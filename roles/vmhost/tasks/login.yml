@@ -1,0 +1,16 @@
+---
+# Automatic login would keep the admin's keychain unlocked and bypass FileVault at boot.
+- name: Usuń automatyczne logowanie
+  community.general.osx_defaults:
+    domain: /Library/Preferences/com.apple.loginwindow
+    key: autoLoginUser
+    state: absent
+  become: true
+  when: vmhost_disable_autologin | bool
+
+- name: Usuń zapisane hasło automatycznego logowania
+  ansible.builtin.file:
+    path: /etc/kcpassword
+    state: absent
+  become: true
+  when: vmhost_disable_autologin | bool

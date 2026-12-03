@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  role_name: homebrew
+  namespace: boxstarter
+  author: boxstarter
+  description: Checks the Homebrew installation and installs formulae and casks requested by the inventory and other roles.
+  license: MIT
+  min_ansible_version: "2.18"
+  platforms:
+    - name: macOS
+      versions:
+        - all
+dependencies: []

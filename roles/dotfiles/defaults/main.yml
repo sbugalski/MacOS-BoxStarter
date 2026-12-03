@@ -1,0 +1,5 @@
+---
+# TODO: source repository and target user for dotfiles.
+dotfiles_enabled: false
+dotfiles_repo: ""
+dotfiles_user: "{{ ansible_facts['user_id'] }}"

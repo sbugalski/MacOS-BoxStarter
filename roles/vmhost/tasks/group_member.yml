@@ -1,0 +1,17 @@
+---
+# dseditgroup instead of ansible.builtin.user (groups/append) so that the admin account
+# record is never rewritten by the user module.
+- name: "Sprawdź członkostwo w grupie: {{ vmhost_membership.user ~ ' -> ' ~ vmhost_membership.group }}"
+  ansible.builtin.command:
+    argv: [/usr/sbin/dseditgroup, -o, checkmember, -m, "{{ vmhost_membership.user }}", "{{ vmhost_membership.group }}"]
+  register: vmhost_member_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: "Dodaj do grupy: {{ vmhost_membership.user ~ ' -> ' ~ vmhost_membership.group }}"
+  ansible.builtin.command:
+    argv: [/usr/sbin/dseditgroup, -o, edit, -a, "{{ vmhost_membership.user }}", -t, user, "{{ vmhost_membership.group }}"]
+  changed_when: true
+  become: true
+  when: vmhost_member_check.stdout is not match('^yes')

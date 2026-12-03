@@ -1,0 +1,27 @@
+---
+# Called from the handler for every LaunchDaemon whose plist changed.
+- name: "Wyładuj (bootout): LaunchDaemon {{ vmhost_reload_label }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, bootout, "system/{{ vmhost_reload_label }}"]
+  register: vmhost_reload_bootout
+  changed_when: vmhost_reload_bootout.rc | default(1) == 0
+  failed_when: vmhost_reload_bootout.rc | default(0) not in [0, 3, 113]
+  become: true
+
+- name: "Czekaj na wyładowanie: LaunchDaemon {{ vmhost_reload_label }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, print, "system/{{ vmhost_reload_label }}"]
+  register: vmhost_reload_wait
+  until: vmhost_reload_wait.rc != 0
+  retries: "{{ ((vmhost_launchd_exit_timeout | int) / 5 + 4) | int }}"
+  delay: 5
+  changed_when: false
+  failed_when: vmhost_reload_wait.rc == 0
+  become: true
+  when: not ansible_check_mode
+
+- name: "Załaduj (bootstrap): LaunchDaemon {{ vmhost_reload_label }}"
+  ansible.builtin.command:
+    argv: [/bin/launchctl, bootstrap, system, "/Library/LaunchDaemons/{{ vmhost_reload_label }}.plist"]
+  changed_when: true
+  become: true

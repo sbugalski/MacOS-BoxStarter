@@ -1,0 +1,5 @@
+---
+# TODO: apply macos_defaults_settings with community.general.osx_defaults; restart affected processes (Dock, Finder) through handlers.
+- name: Obszar macos_defaults nie jest jeszcze zaimplementowany
+  ansible.builtin.debug:
+    msg: "TODO: rola macos_defaults to szkielet; zobacz roles/macos_defaults/README.md"

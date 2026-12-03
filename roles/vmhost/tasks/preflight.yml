@@ -1,0 +1,153 @@
+---
+- name: Wyzeruj listy raportu
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: []
+    vmhost_pending_changes: []
+    vmhost_summary_vms: []
+    vmhost_launchd_changed_labels: []
+    vmhost_vms: []
+
+- name: Sprawdź system, architekturę i konta
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['system'] == 'Darwin'
+      - ansible_facts['architecture'] == 'arm64'
+      - vmhost_admin_user | length > 0
+      - vmhost_admin_user != vmhost_service_user
+      - vmhost_service_user not in ['root', 'admin', 'daemon', 'nobody']
+      - vmhost_service_user is match('^[a-z_][a-z0-9_-]{0,30}$')
+    fail_msg: >-
+      Wymagany macOS na Apple Silicon (jest {{ ansible_facts['system'] }}/{{ ansible_facts['architecture'] }}),
+      ustawione vmhost_admin_user i konto serwisowe ({{ vmhost_service_user }}) inne niż administrator
+      ({{ vmhost_admin_user }}).
+    quiet: true
+
+- name: Ostrzeżenie o wersji macOS
+  ansible.builtin.debug:
+    msg: >-
+      OSTRZEŻENIE: macOS {{ ansible_facts['distribution_version'] }} jest starszy niż {{ vmhost_min_macos_version }}.
+      Odblokowanie FileVault przez SSH po restarcie wymaga macOS 26 lub nowszego.
+  when: ansible_facts['distribution_version'] is version(vmhost_min_macos_version, '<')
+
+- name: Dodaj krok ręczny dla starszego macOS
+  ansible.builtin.set_fact:
+    vmhost_manual_steps: "{{ vmhost_manual_steps + [vmhost_step] }}"
+  vars:
+    vmhost_step: >-
+      Zaktualizuj macOS do {{ vmhost_min_macos_version }}+; bez tego po zimnym starcie z FileVault
+      potrzebny jest monitor i klawiatura.
+  when: ansible_facts['distribution_version'] is version(vmhost_min_macos_version, '<')
+
+- name: Sprawdź, czy administrator należy do grupy admin
+  ansible.builtin.command:
+    argv: [/usr/sbin/dseditgroup, -o, checkmember, -m, "{{ vmhost_admin_user }}", admin]
+  register: vmhost_admin_membership
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Wymagaj administratora w grupie admin
+  ansible.builtin.assert:
+    that:
+      - vmhost_admin_membership.stdout is match('^yes')
+    fail_msg: "Konto {{ vmhost_admin_user }} nie istnieje albo nie należy do grupy admin: {{ vmhost_admin_membership.stdout }}"
+    quiet: true
+
+- name: Uzupełnij instancje wartościami domyślnymi
+  ansible.builtin.set_fact:
+    vmhost_vms: "{{ vmhost_vms + [vmhost_instance_defaults | combine(vmhost_instance)] }}"
+  loop: "{{ vmhost_instances }}"
+  loop_control:
+    loop_var: vmhost_instance
+    label: "{{ vmhost_instance.name | default('?') }}"
+
+- name: Sprawdź definicje instancji
+  ansible.builtin.assert:
+    that:
+      - vmhost_vm.name is match('^[a-z0-9][a-z0-9-]{0,40}$')
+      - vmhost_vm.network in ['bridged', 'portforward']
+      - vmhost_vm.paas in vmhost_paas_ports
+      - vmhost_vm.cpus | int > 0
+      - vmhost_vm.memory_gib | int > 0
+      - vmhost_vm.disk_gib | int > 0
+      - vmhost_vm.template is match('^template:')
+      # Locally administered unicast MAC (second hex digit 2, 6, a or e), lowercase.
+      - vmhost_vm.mac_address | length == 0 or vmhost_vm.mac_address is match('^[0-9a-f][26ae](:[0-9a-f]{2}){5}$')
+      - vmhost_vm.network != 'portforward' or vmhost_vm.ssh_port | int > 0
+      - vmhost_vm.shares | rejectattr('host_path', 'match', '^/[^,]+$') | list | length == 0
+      - vmhost_vm.shares | rejectattr('guest_path', 'match', '^/[^,]+$') | list | length == 0
+      # No home directories (TCC protects Documents/Desktop/iCloud) except /Users/Shared.
+      - vmhost_vm.shares | selectattr('host_path', 'match', '^/Users/(?!Shared(/|$))') | list | length == 0
+      - vmhost_vm.shares | selectattr('host_path', 'search', 'Mobile Documents|CloudStorage') | list | length == 0
+    fail_msg: >-
+      Niepoprawna instancja {{ vmhost_vm.name | default('?') }}: nazwa [a-z0-9-], network bridged|portforward,
+      paas dokploy|coolify|none, dodatnie zasoby, template:..., MAC lokalnie administrowany małymi literami
+      (np. 52:55:55:xx:xx:xx), ssh_port > 0 przy portforward, ścieżki udziałów absolutne bez przecinków,
+      poza katalogami domowymi (dozwolone /Users/Shared) i poza iCloud.
+    quiet: true
+  loop: "{{ vmhost_vms }}"
+  loop_control:
+    loop_var: vmhost_vm
+    label: "{{ vmhost_vm.name | default('?') }}"
+
+- name: Sprawdź unikalność nazw, portów SSH i portów hosta
+  ansible.builtin.assert:
+    that:
+      - vmhost_names | length == vmhost_names | unique | length
+      - vmhost_ssh_ports | length == vmhost_ssh_ports | unique | length
+      - vmhost_portforward_vms | length <= 1
+    fail_msg: >-
+      Nazwy instancji i niezerowe ssh_port muszą być unikalne. Tryb portforward publikuje porty na
+      adresie Maca, więc może go używać co najwyżej jedna instancja (konflikt 80/443).
+    quiet: true
+  vars:
+    vmhost_names: "{{ vmhost_vms | map(attribute='name') | list }}"
+    vmhost_ssh_ports: "{{ vmhost_vms | map(attribute='ssh_port') | map('int') | select('gt', 0) | list }}"
+    vmhost_portforward_vms: "{{ vmhost_vms | selectattr('network', 'equalto', 'portforward') | list }}"
+
+- name: Ustal, czy potrzebna jest sieć mostkowana
+  ansible.builtin.set_fact:
+    vmhost_needs_bridged: "{{ vmhost_vms | selectattr('network', 'equalto', 'bridged') | list | length > 0 }}"
+
+- name: Odczytaj porty sprzętowe sieci
+  ansible.builtin.command:
+    argv: [/usr/sbin/networksetup, -listallhardwareports]
+  register: vmhost_hw_ports
+  changed_when: false
+  check_mode: false
+
+- name: Wybierz interfejs Ethernet
+  ansible.builtin.set_fact:
+    vmhost_bridged_iface: >-
+      {{ vmhost_bridged_interface if vmhost_bridged_interface | length > 0 else
+         (vmhost_hw_ports.stdout | regex_findall('Hardware Port: (.+)\nDevice: (\S+)')
+          | selectattr('0', 'match', vmhost_ethernet_port_regex) | map('last') | first | default('')) }}
+
+- name: Sprawdź stan interfejsu Ethernet
+  ansible.builtin.command:
+    argv: [/sbin/ifconfig, "{{ vmhost_bridged_iface }}"]
+  register: vmhost_iface_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: vmhost_bridged_iface | length > 0
+
+- name: Odczytaj adres IP Maca na interfejsie Ethernet
+  ansible.builtin.command:
+    argv: [/usr/sbin/ipconfig, getifaddr, "{{ vmhost_bridged_iface }}"]
+  register: vmhost_host_ip
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: vmhost_bridged_iface | length > 0
+
+- name: Wymagaj aktywnego Ethernetu dla sieci mostkowanej
+  ansible.builtin.assert:
+    that:
+      - vmhost_bridged_iface | length > 0
+      - vmhost_iface_state.stdout | default('') is search('status: active')
+    fail_msg: >-
+      Sieć bridged wymaga aktywnego Ethernetu. Znaleziony interfejs: '{{ vmhost_bridged_iface }}'
+      (wzorzec portu: {{ vmhost_ethernet_port_regex }}). Podłącz kabel albo ustaw vmhost_bridged_interface.
+    quiet: true
+  when: vmhost_needs_bridged

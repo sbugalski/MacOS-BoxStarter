@@ -1,0 +1,3 @@
+---
+# Copy to vault.yml, fill in and encrypt: ansible-vault encrypt inventory/group_vars/vm_hosts/vault.yml
+vault_vmhost_data_volume_passphrase: "CHANGE-ME"

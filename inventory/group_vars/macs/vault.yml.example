@@ -1,0 +1,5 @@
+---
+# Copy to vault.yml in the same directory, fill in, then encrypt:
+#   ansible-vault encrypt inventory/group_vars/macs/vault.yml
+# Ansible loads vault.yml automatically; this .example file is ignored (unknown extension).
+vault_macs_become_password: "CHANGE-ME"

@@ -1,0 +1,7 @@
+---
+- name: PaaS w maszynach wirtualnych (Dokploy albo Coolify)
+  hosts: paas_guests
+  tags: [paas]
+  become: false
+  roles:
+    - role: paas_guest

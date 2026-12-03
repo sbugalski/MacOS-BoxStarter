@@ -1,0 +1,7 @@
+---
+# Global state, owned only by this role.
+firewall_enabled: true
+firewall_stealth_mode: true
+firewall_block_all: false
+# Exceptions are NOT set here: every area defines firewall_exceptions_<area> in the inventory
+# and this role merges all of them (docs/conventions.md).

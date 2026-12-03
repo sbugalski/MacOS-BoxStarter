@@ -1,0 +1,51 @@
+#!/bin/sh
+# Managed by Ansible (role vmhost). Local changes are overwritten.
+# Started by a LaunchDaemon as the service user:
+#   lima-start <limactl> <instance> <timeout-seconds> [share-path ...]
+# Waits until every share path exists (and, under /Volumes, its volume is mounted),
+# then replaces itself with "limactl start --foreground", so launchd supervises the
+# Lima host agent directly. Exit 75 (EX_TEMPFAIL) makes launchd retry after ThrottleInterval.
+set -eu
+
+if [ "$#" -lt 3 ]; then
+  echo "usage: $0 <limactl> <instance> <timeout-seconds> [share-path ...]" >&2
+  exit 64
+fi
+
+LIMACTL="$1"
+NAME="$2"
+TIMEOUT="$3"
+shift 3
+
+log() {
+  printf '%s lima-start[%s]: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$NAME" "$*"
+}
+
+# True when the volume holding $1 is mounted (its root has a different device than /Volumes).
+volume_ready() {
+  case "$1" in
+    /Volumes/*)
+      vol="/Volumes/$(printf '%s' "$1" | cut -d/ -f3)"
+      [ -d "$vol" ] && [ "$(stat -f %d "$vol")" != "$(stat -f %d /Volumes)" ]
+      ;;
+    *) return 0 ;;
+  esac
+}
+
+waited=0
+for path in "$@"; do
+  until volume_ready "$path" && [ -d "$path" ]; do
+    if [ "$waited" -ge "$TIMEOUT" ]; then
+      log "brak $path po ${TIMEOUT}s; kończę, launchd ponowi próbę"
+      exit 75
+    fi
+    if [ $((waited % 30)) -eq 0 ]; then
+      log "czekam na $path"
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+done
+
+log "udziały gotowe po ${waited}s, start instancji"
+exec "$LIMACTL" start --foreground --tty=false "$NAME"
